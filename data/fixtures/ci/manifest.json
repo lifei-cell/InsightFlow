@@ -1,0 +1,125 @@
+{
+  "files": {
+    "csv/marketing_daily.csv": {
+      "bytes": 399023,
+      "format": "csv",
+      "rows": 5790,
+      "sha256": "7f9a33836cd898171ede452bccfdd53347e682efea7216e163c8d0cc4eeae47a",
+      "table": "marketing_daily"
+    },
+    "csv/order_items.csv": {
+      "bytes": 853205,
+      "format": "csv",
+      "rows": 12124,
+      "sha256": "997abc4b538d4b6b525bb31d93cb0c3b37d864dad731cc54f568af96a844c221",
+      "table": "order_items"
+    },
+    "csv/orders.csv": {
+      "bytes": 772470,
+      "format": "csv",
+      "rows": 10000,
+      "sha256": "722062cfbb55a300efb8f7d5ec6a7a53e07ea802f751a0b5500895007e53658e",
+      "table": "orders"
+    },
+    "csv/products.csv": {
+      "bytes": 23792,
+      "format": "csv",
+      "rows": 500,
+      "sha256": "0bae17f6362496389a081a052db5ffabeb18f69ee0b9ef659daab1b7184ad142",
+      "table": "products"
+    },
+    "csv/refunds.csv": {
+      "bytes": 26309,
+      "format": "csv",
+      "rows": 285,
+      "sha256": "647c2b165193cdb70d85eb069eb1c780e974e91cb1f1f4a4c75f793e6e3976d9",
+      "table": "refunds"
+    },
+    "csv/traffic_daily.csv": {
+      "bytes": 765564,
+      "format": "csv",
+      "rows": 17370,
+      "sha256": "fdc975da3ebe43a96120b7368b3f50b6af59731a3e7b5b3f4fce185e0ae3dc25",
+      "table": "traffic_daily"
+    },
+    "csv/users.csv": {
+      "bytes": 79588,
+      "format": "csv",
+      "rows": 2000,
+      "sha256": "2098e5ebb0a344d8287a3c205ed20391ca979dd8c77156f91a63b49f74bd75d6",
+      "table": "users"
+    },
+    "parquet/marketing_daily.parquet": {
+      "bytes": 19657,
+      "format": "parquet",
+      "rows": 5790,
+      "sha256": "54e6210b035f954fea9d3e81a705edd4642668e10c8fcc2d2a322d39da6f8b8c",
+      "table": "marketing_daily"
+    },
+    "parquet/order_items.parquet": {
+      "bytes": 44686,
+      "format": "parquet",
+      "rows": 12124,
+      "sha256": "1fcfb65b7b6842c7c061f5025f2fcecd94df2eb2db8ec41fca2dcb15065efb6d",
+      "table": "order_items"
+    },
+    "parquet/orders.parquet": {
+      "bytes": 80952,
+      "format": "parquet",
+      "rows": 10000,
+      "sha256": "c347937659dfcd81f52cb670ffd67e645bf0808d95a2de9833216dbb47560da7",
+      "table": "orders"
+    },
+    "parquet/products.parquet": {
+      "bytes": 6842,
+      "format": "parquet",
+      "rows": 500,
+      "sha256": "e9d69e70b244466c558ecf96080b41771691b08db6e7cd4815c6eacad265fb88",
+      "table": "products"
+    },
+    "parquet/refunds.parquet": {
+      "bytes": 6608,
+      "format": "parquet",
+      "rows": 285,
+      "sha256": "db291fe101bc149c5c916224d8a6f5b46b3ec9acb2577ab3b0b8561dc4371afe",
+      "table": "refunds"
+    },
+    "parquet/traffic_daily.parquet": {
+      "bytes": 15370,
+      "format": "parquet",
+      "rows": 17370,
+      "sha256": "44a64e13127adca63de4d8bb2a39be7b7676feec7817c0ecdaeafcf9e4fd5ac6",
+      "table": "traffic_daily"
+    },
+    "parquet/users.parquet": {
+      "bytes": 8913,
+      "format": "parquet",
+      "rows": 2000,
+      "sha256": "40d09da0cd1fe9b33c1b2fe51693d26c746857d43bf99dbea9a5b3fe62606e06",
+      "table": "users"
+    }
+  },
+  "generator_version": "0.0.1",
+  "ground_truth": {
+    "path": "ground_truth/ground_truth.json",
+    "sha256": "6dc81c9ba2ddae3dda8ec7b67c9c59963df59b9b26d37011e83877f72ae0fbc8"
+  },
+  "period": {
+    "end": "2026-08-31",
+    "start": "2025-09-01"
+  },
+  "profile": "ci",
+  "profile_hash": "087be2aec00023c80a814268d312458307573fc86bdfe3f40c85f1d6ddf5d99a",
+  "schema_version": 1,
+  "seed": 20260904,
+  "tables": {
+    "marketing_daily": 5790,
+    "order_items": 12124,
+    "orders": 10000,
+    "products": 500,
+    "refunds": 285,
+    "traffic_daily": 17370,
+    "users": 2000
+  },
+  "timezone": "Asia/Shanghai"
+}

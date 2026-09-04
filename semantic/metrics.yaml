@@ -1,0 +1,136 @@
+version: 1
+timezone: Asia/Shanghai
+valid_order_statuses: [PAID, SHIPPED, COMPLETED]
+metrics:
+  - id: gmv
+    name: GMV
+    definition: 有效订单商品标价乘购买数量的总和，折扣和退款前口径。
+    formula: SUM(order_items.line_gmv)
+    source: [orders, order_items]
+    time_field: orders.order_time
+    grain: order_item
+    filters: [orders.status IN (PAID, SHIPPED, COMPLETED)]
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    unit: CNY
+    zero_division: not_applicable
+  - id: order_count
+    name: Order Count
+    definition: 有效订单去重数。
+    formula: COUNT(DISTINCT orders.order_id)
+    source: [orders]
+    time_field: orders.order_time
+    grain: order
+    filters: [orders.status IN (PAID, SHIPPED, COMPLETED)]
+    dimensions: [date, region, channel, campaign, user]
+    unit: count
+    zero_division: not_applicable
+  - id: revenue
+    name: Revenue
+    definition: 有效订单 GMV 减去折扣和成功退款金额后的实收收入。
+    formula: SUM(line_gmv - discount_amount - successful_refund_amount)
+    source: [orders, order_items, refunds]
+    time_field: orders.order_time
+    grain: order_item
+    filters: [orders.status IN (PAID, SHIPPED, COMPLETED), refunds.status = SUCCESS]
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    unit: CNY
+    zero_division: not_applicable
+  - id: gross_profit
+    name: Gross Profit
+    definition: Revenue 减去成功退款数量调整后的商品成本，不扣营销费用。
+    formula: SUM(revenue - product_cost * (quantity - successful_refund_quantity) / quantity)
+    source: [orders, order_items, refunds]
+    time_field: orders.order_time
+    grain: order_item
+    filters: [orders.status IN (PAID, SHIPPED, COMPLETED), refunds.status = SUCCESS]
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    unit: CNY
+    zero_division: not_applicable
+  - id: gross_margin
+    name: Gross Margin
+    definition: 毛利占 Revenue 的比例。
+    formula: Gross Profit / Revenue
+    source: [gross_profit, revenue]
+    time_field: orders.order_time
+    grain: aggregate
+    filters: [valid orders only]
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    unit: ratio
+    zero_division: return_null
+  - id: aov
+    name: AOV
+    definition: 每个有效订单贡献的平均 Revenue。
+    formula: Revenue / Order Count
+    source: [revenue, order_count]
+    time_field: orders.order_time
+    grain: aggregate
+    filters: [valid orders only]
+    dimensions: [date, region, channel, campaign]
+    unit: CNY_per_order
+    zero_division: return_null
+  - id: refund_rate
+    name: Refund Rate
+    definition: 存在成功退款记录的有效订单占比。
+    formula: COUNT(DISTINCT refunded_order_id) / Order Count
+    source: [orders, refunds]
+    time_field: orders.order_time
+    grain: aggregate
+    filters: [orders.status IN (PAID, SHIPPED, COMPLETED), refunds.status = SUCCESS]
+    dimensions: [date, region, channel, category]
+    unit: ratio
+    zero_division: return_null
+  - id: refund_amount_rate
+    name: Refund Amount Rate
+    definition: 成功退款金额占折扣后、退款前销售收入的比例。
+    formula: SUM(successful_refund_amount) / SUM(line_revenue)
+    source: [orders, order_items, refunds]
+    time_field: orders.order_time
+    grain: aggregate
+    filters: [valid orders only, refunds.status = SUCCESS]
+    dimensions: [date, region, channel, category]
+    unit: ratio
+    zero_division: return_null
+  - id: cac
+    name: CAC
+    definition: 获得一个归因新增客户的营销成本。
+    formula: SUM(spend) / SUM(new_customers)
+    source: [marketing_daily]
+    time_field: marketing_daily.metric_date
+    grain: aggregate
+    filters: []
+    dimensions: [date, region, channel, campaign]
+    unit: CNY_per_customer
+    zero_division: return_null
+  - id: cvr
+    name: CVR
+    definition: 流量会话转化为支付订单的比例。
+    formula: SUM(paid_orders) / SUM(sessions)
+    source: [traffic_daily]
+    time_field: traffic_daily.metric_date
+    grain: aggregate
+    filters: []
+    dimensions: [date, region, channel, device]
+    unit: ratio
+    zero_division: return_null
+  - id: roas
+    name: ROAS
+    definition: 每单位营销花费带来的归因收入。
+    formula: SUM(attributed_revenue) / SUM(spend)
+    source: [marketing_daily]
+    time_field: marketing_daily.metric_date
+    grain: aggregate
+    filters: []
+    dimensions: [date, region, channel, campaign]
+    unit: ratio
+    zero_division: return_null
+  - id: roi
+    name: ROI
+    definition: 归因毛利扣除营销花费后，相对营销花费的回报率。
+    formula: (SUM(attributed_gross_profit) - SUM(spend)) / SUM(spend)
+    source: [marketing_daily]
+    time_field: marketing_daily.metric_date
+    grain: aggregate
+    filters: []
+    dimensions: [date, region, channel, campaign]
+    unit: ratio
+    zero_division: return_null

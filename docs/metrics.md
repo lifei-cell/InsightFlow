@@ -1,0 +1,149 @@
+# 指标口径
+
+> 本文由 `semantic/metrics.yaml` 生成；YAML 是唯一指标真源，请勿直接维护本文口径。
+
+业务时区：`Asia/Shanghai`。有效订单状态：`PAID, SHIPPED, COMPLETED`。
+
+## GMV (`gmv`)
+
+- 定义：有效订单商品标价乘购买数量的总和，折扣和退款前口径。
+- 公式：SUM(order_items.line_gmv)
+- 数据来源：orders, order_items
+- 时间字段：orders.order_time
+- 计算粒度：order_item
+- 过滤条件：orders.status IN (PAID, SHIPPED, COMPLETED)
+- 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
+- 单位：CNY
+- 除零规则：not_applicable
+
+## Order Count (`order_count`)
+
+- 定义：有效订单去重数。
+- 公式：COUNT(DISTINCT orders.order_id)
+- 数据来源：orders
+- 时间字段：orders.order_time
+- 计算粒度：order
+- 过滤条件：orders.status IN (PAID, SHIPPED, COMPLETED)
+- 分析维度：date, region, channel, campaign, user
+- 单位：count
+- 除零规则：not_applicable
+
+## Revenue (`revenue`)
+
+- 定义：有效订单 GMV 减去折扣和成功退款金额后的实收收入。
+- 公式：SUM(line_gmv - discount_amount - successful_refund_amount)
+- 数据来源：orders, order_items, refunds
+- 时间字段：orders.order_time
+- 计算粒度：order_item
+- 过滤条件：orders.status IN (PAID, SHIPPED, COMPLETED), refunds.status = SUCCESS
+- 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
+- 单位：CNY
+- 除零规则：not_applicable
+
+## Gross Profit (`gross_profit`)
+
+- 定义：Revenue 减去成功退款数量调整后的商品成本，不扣营销费用。
+- 公式：SUM(revenue - product_cost * (quantity - successful_refund_quantity) / quantity)
+- 数据来源：orders, order_items, refunds
+- 时间字段：orders.order_time
+- 计算粒度：order_item
+- 过滤条件：orders.status IN (PAID, SHIPPED, COMPLETED), refunds.status = SUCCESS
+- 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
+- 单位：CNY
+- 除零规则：not_applicable
+
+## Gross Margin (`gross_margin`)
+
+- 定义：毛利占 Revenue 的比例。
+- 公式：Gross Profit / Revenue
+- 数据来源：gross_profit, revenue
+- 时间字段：orders.order_time
+- 计算粒度：aggregate
+- 过滤条件：valid orders only
+- 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
+- 单位：ratio
+- 除零规则：return_null
+
+## AOV (`aov`)
+
+- 定义：每个有效订单贡献的平均 Revenue。
+- 公式：Revenue / Order Count
+- 数据来源：revenue, order_count
+- 时间字段：orders.order_time
+- 计算粒度：aggregate
+- 过滤条件：valid orders only
+- 分析维度：date, region, channel, campaign
+- 单位：CNY_per_order
+- 除零规则：return_null
+
+## Refund Rate (`refund_rate`)
+
+- 定义：存在成功退款记录的有效订单占比。
+- 公式：COUNT(DISTINCT refunded_order_id) / Order Count
+- 数据来源：orders, refunds
+- 时间字段：orders.order_time
+- 计算粒度：aggregate
+- 过滤条件：orders.status IN (PAID, SHIPPED, COMPLETED), refunds.status = SUCCESS
+- 分析维度：date, region, channel, category
+- 单位：ratio
+- 除零规则：return_null
+
+## Refund Amount Rate (`refund_amount_rate`)
+
+- 定义：成功退款金额占折扣后、退款前销售收入的比例。
+- 公式：SUM(successful_refund_amount) / SUM(line_revenue)
+- 数据来源：orders, order_items, refunds
+- 时间字段：orders.order_time
+- 计算粒度：aggregate
+- 过滤条件：valid orders only, refunds.status = SUCCESS
+- 分析维度：date, region, channel, category
+- 单位：ratio
+- 除零规则：return_null
+
+## CAC (`cac`)
+
+- 定义：获得一个归因新增客户的营销成本。
+- 公式：SUM(spend) / SUM(new_customers)
+- 数据来源：marketing_daily
+- 时间字段：marketing_daily.metric_date
+- 计算粒度：aggregate
+- 过滤条件：
+- 分析维度：date, region, channel, campaign
+- 单位：CNY_per_customer
+- 除零规则：return_null
+
+## CVR (`cvr`)
+
+- 定义：流量会话转化为支付订单的比例。
+- 公式：SUM(paid_orders) / SUM(sessions)
+- 数据来源：traffic_daily
+- 时间字段：traffic_daily.metric_date
+- 计算粒度：aggregate
+- 过滤条件：
+- 分析维度：date, region, channel, device
+- 单位：ratio
+- 除零规则：return_null
+
+## ROAS (`roas`)
+
+- 定义：每单位营销花费带来的归因收入。
+- 公式：SUM(attributed_revenue) / SUM(spend)
+- 数据来源：marketing_daily
+- 时间字段：marketing_daily.metric_date
+- 计算粒度：aggregate
+- 过滤条件：
+- 分析维度：date, region, channel, campaign
+- 单位：ratio
+- 除零规则：return_null
+
+## ROI (`roi`)
+
+- 定义：归因毛利扣除营销花费后，相对营销花费的回报率。
+- 公式：(SUM(attributed_gross_profit) - SUM(spend)) / SUM(spend)
+- 数据来源：marketing_daily
+- 时间字段：marketing_daily.metric_date
+- 计算粒度：aggregate
+- 过滤条件：
+- 分析维度：date, region, channel, campaign
+- 单位：ratio
+- 除零规则：return_null

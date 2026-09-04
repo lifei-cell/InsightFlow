@@ -1,0 +1,147 @@
+{
+  "checks": {
+    "august_profit_below_july": true,
+    "driver_decomposition_difference": "0.00",
+    "primary_contribution_at_least_60_percent": true,
+    "primary_ranked_first_at_each_level": true
+  },
+  "distractors": {
+    "appliance_sales_change": -0.06,
+    "refund_rate_change": "slight_increase",
+    "sem_cac_change": 0.1,
+    "south_china_traffic_change": -0.04
+  },
+  "driver_contributions": {
+    "cost": "0.00",
+    "discount": "14257.20",
+    "refund": "1582.79",
+    "sales_volume": "3376.36"
+  },
+  "monthly_metrics": {
+    "2026-07": {
+      "gmv": "707117.19",
+      "gross_margin": 0.3950389327331846,
+      "gross_profit": "253000.97",
+      "order_count": 805,
+      "refund_rate": 0.02857142857142857,
+      "revenue": "640445.66"
+    },
+    "2026-08": {
+      "gmv": "698375.04",
+      "gross_margin": 0.3808906297543182,
+      "gross_profit": "233784.62",
+      "order_count": 796,
+      "refund_rate": 0.035175879396984924,
+      "revenue": "613784.12"
+    }
+  },
+  "period": {
+    "end": "2026-08-31",
+    "start": "2025-09-01"
+  },
+  "profile": "ci",
+  "profile_hash": "087be2aec00023c80a814268d312458307573fc86bdfe3f40c85f1d6ddf5d99a",
+  "profit_decline": "19216.35",
+  "rankings": {
+    "category": [
+      {
+        "decline": "15395.52",
+        "decline_cents": 1539552,
+        "value": "美妆"
+      },
+      {
+        "decline": "2357.34",
+        "decline_cents": 235734,
+        "value": "家电"
+      },
+      {
+        "decline": "1151.77",
+        "decline_cents": 115177,
+        "value": "食品"
+      },
+      {
+        "decline": "183.73",
+        "decline_cents": 18373,
+        "value": "服饰"
+      },
+      {
+        "decline": "79.73",
+        "decline_cents": 7973,
+        "value": "数码"
+      },
+      {
+        "decline": "48.26",
+        "decline_cents": 4826,
+        "value": "家居"
+      }
+    ],
+    "channel": [
+      {
+        "decline": "16676.11",
+        "decline_cents": 1667611,
+        "value": "Douyin"
+      },
+      {
+        "decline": "1091.61",
+        "decline_cents": 109161,
+        "value": "SEM"
+      },
+      {
+        "decline": "676.87",
+        "decline_cents": 67687,
+        "value": "JD"
+      },
+      {
+        "decline": "443.00",
+        "decline_cents": 44300,
+        "value": "Organic"
+      },
+      {
+        "decline": "328.76",
+        "decline_cents": 32876,
+        "value": "Tmall"
+      }
+    ],
+    "region": [
+      {
+        "decline": "16580.58",
+        "decline_cents": 1658058,
+        "value": "华东"
+      },
+      {
+        "decline": "1821.53",
+        "decline_cents": 182153,
+        "value": "华北"
+      },
+      {
+        "decline": "618.41",
+        "decline_cents": 61841,
+        "value": "华南"
+      },
+      {
+        "decline": "195.83",
+        "decline_cents": 19583,
+        "value": "西南"
+      },
+      {
+        "decline": "0.00",
+        "decline_cents": 0,
+        "value": "华中"
+      }
+    ]
+  },
+  "root_cause": {
+    "path": [
+      "2026-08",
+      "华东",
+      "美妆",
+      "Douyin",
+      "促销折扣率上升",
+      "毛利率下降"
+    ],
+    "primary_contribution": "14257.20",
+    "primary_contribution_share": 0.741930699638589
+  },
+  "schema_version": 1,
+  "seed": 20260904
+}

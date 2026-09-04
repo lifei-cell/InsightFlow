@@ -1,0 +1,15 @@
+common:
+  seed: 20260904
+  start_date: "2025-09-01"
+  end_date: "2026-08-31"
+  timezone: "Asia/Shanghai"
+  anomaly_month: "2026-08"
+profiles:
+  ci:
+    users: 2000
+    products: 500
+    orders: 10000
+  full:
+    users: 100000
+    products: 5000
+    orders: 1000000
