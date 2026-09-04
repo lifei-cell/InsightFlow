@@ -1,0 +1,97 @@
+import asyncio
+from decimal import Decimal
+
+import httpx
+
+from insightflow_query.api import create_app
+from insightflow_query.executor import ExecutionResult
+
+
+class FakeExecutor:
+    def execute(self, plan):
+        if plan.kind == "query":
+            return ExecutionResult([{"region": "华东", "gross_profit": Decimal("123.45")}], 1.25)
+        return ExecutionResult(
+            [{"region": "华东", "baseline_value": Decimal("200"), "current_value": Decimal("100"),
+              "change": Decimal("-100"), "absolute_change": Decimal("100"), "change_rate": Decimal("-0.5")}],
+            1.5,
+        )
+
+    def health(self):
+        return True
+
+
+def request(app, method, path, **kwargs):
+    async def send():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.request(method, path, **kwargs)
+
+    return asyncio.run(send())
+
+
+def test_metrics_and_health_endpoints():
+    app = create_app(FakeExecutor())
+    health = request(app, "GET", "/health")
+    assert health.status_code == 200
+    assert health.json()["database"] == "ok"
+    metrics = request(app, "GET", "/api/v1/semantic/metrics")
+    assert metrics.status_code == 200
+    assert len(metrics.json()["metrics"]) == 12
+
+
+def test_query_returns_data_context_and_evidence():
+    app = create_app(FakeExecutor())
+    response = request(
+        app,
+        "POST",
+        "/api/v1/analytics/query",
+        json={
+            "metrics": ["gross_profit"],
+            "dimensions": ["region"],
+            "time_range": {"start": "2026-08-01", "end": "2026-08-31"},
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data"][0] == {"region": "华东", "gross_profit": "123.45"}
+    assert body["metric_context"][0]["id"] == "gross_profit"
+    assert body["evidence"]["row_count"] == 1
+    assert len(body["evidence"]["evidence_hash"]) == 64
+    assert body["evidence"]["sql"].startswith("SELECT")
+
+
+def test_compare_and_drill_down_endpoints():
+    app = create_app(FakeExecutor())
+    common = {
+        "metric": "gross_profit",
+        "current": {"start": "2026-08-01", "end": "2026-08-31"},
+        "baseline": {"start": "2026-07-01", "end": "2026-07-31"},
+    }
+    compare = request(app, "POST", "/api/v1/analytics/compare", json={**common, "dimensions": ["region"]})
+    drill = request(app, "POST", "/api/v1/analytics/drill-down", json={**common, "dimension": "region"})
+    assert compare.status_code == drill.status_code == 200
+    assert compare.json()["kind"] == "compare"
+    assert drill.json()["kind"] == "drill_down"
+
+
+def test_semantic_errors_and_unconfigured_database_are_explicit(monkeypatch):
+    app = create_app(FakeExecutor())
+    invalid = request(
+        app,
+        "POST",
+        "/api/v1/analytics/query",
+        json={"metrics": ["missing"], "time_range": {"start": "2026-08-01", "end": "2026-08-31"}},
+    )
+    assert invalid.status_code == 400
+
+    monkeypatch.delenv("INSIGHTFLOW_DATABASE_DSN", raising=False)
+    unconfigured = create_app()
+    response = request(
+        unconfigured,
+        "POST",
+        "/api/v1/analytics/query",
+        json={"metrics": ["gmv"], "time_range": {"start": "2026-08-01", "end": "2026-08-31"}},
+    )
+    assert response.status_code == 503
+    assert request(unconfigured, "GET", "/health").json()["database"] == "unconfigured"

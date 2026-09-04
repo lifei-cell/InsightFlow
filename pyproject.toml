@@ -4,23 +4,27 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "insightflow-data"
-version = "0.0.1"
+version = "0.1.0"
 description = "Reproducible ecommerce analytics dataset foundation for InsightFlow"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+  "fastapi>=0.116",
   "numpy>=2.2",
   "polars>=1.25",
   "pyarrow>=19",
   "psycopg[binary]>=3.2",
   "PyYAML>=6.0",
+  "uvicorn>=0.35",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3", "pytest-cov>=6.0"]
+dev = ["httpx>=0.28", "pytest>=8.3", "pytest-cov>=6.0"]
 
 [project.scripts]
 insightflow-data = "insightflow_data.cli:main"
+insightflow-api = "insightflow_query.api:run"
+insightflow-eval = "insightflow_query.evaluation:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

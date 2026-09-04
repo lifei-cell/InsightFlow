@@ -100,6 +100,7 @@ WITH refund_totals AS (
 )
 SELECT o.order_id,
        i.order_item_id,
+       o.user_id,
        o.order_time,
        (o.order_time AT TIME ZONE 'Asia/Shanghai')::date AS metric_date,
        o.region,
@@ -135,3 +136,16 @@ SELECT metric_date,
        CASE WHEN COUNT(DISTINCT order_id) = 0 THEN NULL ELSE SUM(revenue) / COUNT(DISTINCT order_id) END AS aov
 FROM analytics.order_item_metrics
 GROUP BY metric_date, region, channel;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insightflow_reader') THEN
+        CREATE ROLE insightflow_reader NOLOGIN;
+    END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public, analytics TO insightflow_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public, analytics TO insightflow_reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO insightflow_reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA analytics GRANT SELECT ON TABLES TO insightflow_reader;

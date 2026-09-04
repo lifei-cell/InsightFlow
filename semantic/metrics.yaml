@@ -1,6 +1,51 @@
 version: 1
 timezone: Asia/Shanghai
 valid_order_statuses: [PAID, SHIPPED, COMPLETED]
+datasets:
+  sales:
+    relation: analytics.order_item_metrics
+    time_field: metric_date
+    dimensions:
+      date: metric_date
+      month: "date_trunc('month', metric_date)::date"
+      region: region
+      channel: channel
+      campaign: campaign_id
+      category: category
+      subcategory: subcategory
+      brand: brand
+      product: product_id
+      user: user_id
+  marketing:
+    relation: marketing_daily
+    time_field: metric_date
+    dimensions:
+      date: metric_date
+      month: "date_trunc('month', metric_date)::date"
+      region: region
+      channel: channel
+      campaign: campaign_id
+  traffic:
+    relation: traffic_daily
+    time_field: metric_date
+    dimensions:
+      date: metric_date
+      month: "date_trunc('month', metric_date)::date"
+      region: region
+      channel: channel
+      device: device
+dimension_metadata:
+  date: {name: 日期, type: date}
+  month: {name: 月份, type: date}
+  region: {name: 区域, type: string}
+  channel: {name: 渠道, type: string}
+  campaign: {name: 营销活动, type: string}
+  category: {name: 商品类目, type: string}
+  subcategory: {name: 商品子类目, type: string}
+  brand: {name: 品牌, type: string}
+  product: {name: 商品, type: string}
+  user: {name: 用户, type: string}
+  device: {name: 设备, type: string}
 metrics:
   - id: gmv
     name: GMV
@@ -13,6 +58,8 @@ metrics:
     dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
     unit: CNY
     zero_division: not_applicable
+    dataset: sales
+    expression: SUM(gmv)
   - id: order_count
     name: Order Count
     definition: 有效订单去重数。
@@ -24,6 +71,8 @@ metrics:
     dimensions: [date, region, channel, campaign, user]
     unit: count
     zero_division: not_applicable
+    dataset: sales
+    expression: COUNT(DISTINCT order_id)
   - id: revenue
     name: Revenue
     definition: 有效订单 GMV 减去折扣和成功退款金额后的实收收入。
@@ -35,6 +84,8 @@ metrics:
     dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
     unit: CNY
     zero_division: not_applicable
+    dataset: sales
+    expression: SUM(revenue)
   - id: gross_profit
     name: Gross Profit
     definition: Revenue 减去成功退款数量调整后的商品成本，不扣营销费用。
@@ -46,6 +97,8 @@ metrics:
     dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
     unit: CNY
     zero_division: not_applicable
+    dataset: sales
+    expression: SUM(gross_profit)
   - id: gross_margin
     name: Gross Margin
     definition: 毛利占 Revenue 的比例。
@@ -57,6 +110,8 @@ metrics:
     dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
     unit: ratio
     zero_division: return_null
+    dataset: sales
+    expression: SUM(gross_profit) / NULLIF(SUM(revenue), 0)
   - id: aov
     name: AOV
     definition: 每个有效订单贡献的平均 Revenue。
@@ -68,6 +123,8 @@ metrics:
     dimensions: [date, region, channel, campaign]
     unit: CNY_per_order
     zero_division: return_null
+    dataset: sales
+    expression: SUM(revenue) / NULLIF(COUNT(DISTINCT order_id), 0)
   - id: refund_rate
     name: Refund Rate
     definition: 存在成功退款记录的有效订单占比。
@@ -79,6 +136,8 @@ metrics:
     dimensions: [date, region, channel, category]
     unit: ratio
     zero_division: return_null
+    dataset: sales
+    expression: COUNT(DISTINCT order_id) FILTER (WHERE refund_amount > 0)::numeric / NULLIF(COUNT(DISTINCT order_id), 0)
   - id: refund_amount_rate
     name: Refund Amount Rate
     definition: 成功退款金额占折扣后、退款前销售收入的比例。
@@ -90,6 +149,8 @@ metrics:
     dimensions: [date, region, channel, category]
     unit: ratio
     zero_division: return_null
+    dataset: sales
+    expression: SUM(refund_amount) / NULLIF(SUM(revenue + refund_amount), 0)
   - id: cac
     name: CAC
     definition: 获得一个归因新增客户的营销成本。
@@ -101,6 +162,8 @@ metrics:
     dimensions: [date, region, channel, campaign]
     unit: CNY_per_customer
     zero_division: return_null
+    dataset: marketing
+    expression: SUM(spend) / NULLIF(SUM(new_customers), 0)
   - id: cvr
     name: CVR
     definition: 流量会话转化为支付订单的比例。
@@ -112,6 +175,8 @@ metrics:
     dimensions: [date, region, channel, device]
     unit: ratio
     zero_division: return_null
+    dataset: traffic
+    expression: SUM(paid_orders)::numeric / NULLIF(SUM(sessions), 0)
   - id: roas
     name: ROAS
     definition: 每单位营销花费带来的归因收入。
@@ -123,6 +188,8 @@ metrics:
     dimensions: [date, region, channel, campaign]
     unit: ratio
     zero_division: return_null
+    dataset: marketing
+    expression: SUM(attributed_revenue) / NULLIF(SUM(spend), 0)
   - id: roi
     name: ROI
     definition: 归因毛利扣除营销花费后，相对营销花费的回报率。
@@ -134,3 +201,5 @@ metrics:
     dimensions: [date, region, channel, campaign]
     unit: ratio
     zero_division: return_null
+    dataset: marketing
+    expression: (SUM(attributed_gross_profit) - SUM(spend)) / NULLIF(SUM(spend), 0)

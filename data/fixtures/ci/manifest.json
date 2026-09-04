@@ -99,7 +99,7 @@
       "table": "users"
     }
   },
-  "generator_version": "0.0.1",
+  "generator_version": "0.1.0",
   "ground_truth": {
     "path": "ground_truth/ground_truth.json",
     "sha256": "6dc81c9ba2ddae3dda8ec7b67c9c59963df59b9b26d37011e83877f72ae0fbc8"

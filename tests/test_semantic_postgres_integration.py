@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+import yaml
+import httpx
+import psycopg
+
+from insightflow_query.api import create_app
+from insightflow_query.catalog import SemanticCatalog
+from insightflow_query.executor import PostgresExecutor
+from insightflow_query.evaluation import evaluate
+from insightflow_query.models import AnalysisRequest, CompareRequest, DrillDownRequest
+from insightflow_query.service import SemanticQueryService
+
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("INSIGHTFLOW_TEST_DSN"), reason="INSIGHTFLOW_TEST_DSN is not configured"
+)
+
+
+@pytest.fixture(scope="module")
+def query_service():
+    return SemanticQueryService(SemanticCatalog.load(), PostgresExecutor(os.environ["INSIGHTFLOW_TEST_DSN"]))
+
+
+def test_query_matches_ci_ground_truth(query_service):
+    truth = json.loads(Path("data/fixtures/ci/ground_truth/ground_truth.json").read_text(encoding="utf-8"))
+    response = query_service.query(
+        AnalysisRequest(metrics=["gmv", "gross_profit"], time_range={"start": "2026-08-01", "end": "2026-08-31"})
+    )
+    assert response.data[0]["gmv"] == Decimal(truth["monthly_metrics"]["2026-08"]["gmv"])
+    assert response.data[0]["gross_profit"] == Decimal(truth["monthly_metrics"]["2026-08"]["gross_profit"])
+
+
+@pytest.mark.parametrize(
+    ("dimension", "expected"), (("region", "华东"), ("category", "美妆"), ("channel", "Douyin"))
+)
+def test_compare_finds_expected_root_cause_path(query_service, dimension, expected):
+    response = query_service.compare(
+        CompareRequest(
+            metric="gross_profit",
+            dimensions=[dimension],
+            current={"start": "2026-08-01", "end": "2026-08-31"},
+            baseline={"start": "2026-07-01", "end": "2026-07-31"},
+        )
+    )
+    assert response.data[0][dimension] == expected
+
+
+def test_all_30_golden_cases_execute(query_service):
+    cases = yaml.safe_load(Path("evals/golden_cases.yaml").read_text(encoding="utf-8"))["cases"]
+    for case in cases:
+        if case["kind"] == "query":
+            response = query_service.query(AnalysisRequest.model_validate(case["request"]))
+        elif case["kind"] == "compare":
+            response = query_service.compare(CompareRequest.model_validate(case["request"]))
+        else:
+            response = query_service.drill_down(DrillDownRequest.model_validate(case["request"]))
+        assert response.evidence.row_count > 0, case["id"]
+        assert response.evidence.row_count <= case["request"]["limit"], case["id"]
+
+
+def test_http_api_executes_against_postgres(query_service):
+    async def send_request():
+        app = create_app(query_service.executor)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.post(
+                "/api/v1/analytics/drill-down",
+                json={
+                    "metric": "gross_profit",
+                    "dimension": "region",
+                    "current": {"start": "2026-08-01", "end": "2026-08-31"},
+                    "baseline": {"start": "2026-07-01", "end": "2026-07-31"},
+                },
+            )
+
+    response = asyncio.run(send_request())
+    assert response.status_code == 200
+    assert response.json()["data"][0]["region"] == "华东"
+
+
+def test_readonly_role_is_provisioned():
+    with psycopg.connect(os.environ["INSIGHTFLOW_TEST_DSN"]) as connection:
+        role = connection.execute(
+            "SELECT rolcanlogin, rolsuper FROM pg_roles WHERE rolname = 'insightflow_reader'"
+        ).fetchone()
+    assert role == (False, False)
+
+
+def test_golden_evaluation_runner_passes():
+    report = evaluate(os.environ["INSIGHTFLOW_TEST_DSN"])
+    assert report["cases"] == report["passed"] == 30
+    assert report["failed"] == 0

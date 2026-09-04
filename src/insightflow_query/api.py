@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import os
+
+import uvicorn
+from fastapi import FastAPI, HTTPException
+
+from .catalog import SemanticCatalog
+from .errors import QueryExecutionError, SemanticQueryError
+from .executor import PostgresExecutor, QueryExecutor
+from .models import AnalysisRequest, CompareRequest, DrillDownRequest, HealthResponse, QueryResponse
+from .service import SemanticQueryService
+
+
+def create_app(executor: QueryExecutor | None = None) -> FastAPI:
+    catalog = SemanticCatalog.load()
+    configured_executor = executor
+    if configured_executor is None:
+        dsn = os.getenv("INSIGHTFLOW_DATABASE_DSN")
+        timeout_ms = int(os.getenv("INSIGHTFLOW_STATEMENT_TIMEOUT_MS", "5000"))
+        configured_executor = PostgresExecutor(dsn, timeout_ms) if dsn else None
+
+    app = FastAPI(
+        title="InsightFlow Semantic Query Engine",
+        version="0.1.0",
+        description="Allowlisted, read-only semantic analytics API for ecommerce data.",
+    )
+    app.state.catalog = catalog
+    app.state.executor = configured_executor
+
+    def service() -> SemanticQueryService:
+        if app.state.executor is None:
+            raise HTTPException(status_code=503, detail="INSIGHTFLOW_DATABASE_DSN is not configured")
+        return SemanticQueryService(app.state.catalog, app.state.executor)
+
+    def execute(operation):
+        try:
+            return operation(service())
+        except SemanticQueryError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except QueryExecutionError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @app.get("/health", response_model=HealthResponse)
+    def health() -> HealthResponse:
+        database = "unconfigured" if app.state.executor is None else "ok" if app.state.executor.health() else "unavailable"
+        return HealthResponse(
+            status="ok" if database != "unavailable" else "not_ready",
+            catalog_hash=app.state.catalog.hash,
+            database=database,
+        )
+
+    @app.get("/api/v1/semantic/metrics")
+    def metrics() -> dict:
+        return app.state.catalog.public_contract()
+
+    @app.post("/api/v1/analytics/query", response_model=QueryResponse)
+    def query(request: AnalysisRequest) -> QueryResponse:
+        return execute(lambda query_service: query_service.query(request))
+
+    @app.post("/api/v1/analytics/compare", response_model=QueryResponse)
+    def compare(request: CompareRequest) -> QueryResponse:
+        return execute(lambda query_service: query_service.compare(request))
+
+    @app.post("/api/v1/analytics/drill-down", response_model=QueryResponse)
+    def drill_down(request: DrillDownRequest) -> QueryResponse:
+        return execute(lambda query_service: query_service.drill_down(request))
+
+    return app
+
+
+app = create_app()
+
+
+def run() -> None:
+    uvicorn.run("insightflow_query.api:app", host="127.0.0.1", port=8000, reload=False)

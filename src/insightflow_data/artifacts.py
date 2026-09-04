@@ -7,6 +7,7 @@ from pathlib import Path
 
 import polars as pl
 
+from . import __version__
 from .config import DataProfile
 from .constants import MONEY_COLUMNS, TABLE_ORDER
 from .generator import DataBundle
@@ -102,7 +103,7 @@ def write_bundle(
 
     manifest = {
         "schema_version": 1,
-        "generator_version": "0.0.1",
+        "generator_version": __version__,
         "profile": profile.name,
         "profile_hash": _profile_hash(profile),
         "seed": profile.seed,

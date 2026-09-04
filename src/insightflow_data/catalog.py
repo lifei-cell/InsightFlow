@@ -31,6 +31,8 @@ def render_metric_document(catalog_path: Path = DEFAULT_CATALOG) -> str:
         ("dimensions", "分析维度"),
         ("unit", "单位"),
         ("zero_division", "除零规则"),
+        ("dataset", "执行数据集"),
+        ("expression", "SQL 聚合表达式"),
     )
     for metric in catalog["metrics"]:
         lines.extend((f"## {metric['name']} (`{metric['id']}`)", ""))

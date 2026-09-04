@@ -15,6 +15,8 @@
 - 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
 - 单位：CNY
 - 除零规则：not_applicable
+- 执行数据集：sales
+- SQL 聚合表达式：SUM(gmv)
 
 ## Order Count (`order_count`)
 
@@ -27,6 +29,8 @@
 - 分析维度：date, region, channel, campaign, user
 - 单位：count
 - 除零规则：not_applicable
+- 执行数据集：sales
+- SQL 聚合表达式：COUNT(DISTINCT order_id)
 
 ## Revenue (`revenue`)
 
@@ -39,6 +43,8 @@
 - 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
 - 单位：CNY
 - 除零规则：not_applicable
+- 执行数据集：sales
+- SQL 聚合表达式：SUM(revenue)
 
 ## Gross Profit (`gross_profit`)
 
@@ -51,6 +57,8 @@
 - 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
 - 单位：CNY
 - 除零规则：not_applicable
+- 执行数据集：sales
+- SQL 聚合表达式：SUM(gross_profit)
 
 ## Gross Margin (`gross_margin`)
 
@@ -63,6 +71,8 @@
 - 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
 - 单位：ratio
 - 除零规则：return_null
+- 执行数据集：sales
+- SQL 聚合表达式：SUM(gross_profit) / NULLIF(SUM(revenue), 0)
 
 ## AOV (`aov`)
 
@@ -75,6 +85,8 @@
 - 分析维度：date, region, channel, campaign
 - 单位：CNY_per_order
 - 除零规则：return_null
+- 执行数据集：sales
+- SQL 聚合表达式：SUM(revenue) / NULLIF(COUNT(DISTINCT order_id), 0)
 
 ## Refund Rate (`refund_rate`)
 
@@ -87,6 +99,8 @@
 - 分析维度：date, region, channel, category
 - 单位：ratio
 - 除零规则：return_null
+- 执行数据集：sales
+- SQL 聚合表达式：COUNT(DISTINCT order_id) FILTER (WHERE refund_amount > 0)::numeric / NULLIF(COUNT(DISTINCT order_id), 0)
 
 ## Refund Amount Rate (`refund_amount_rate`)
 
@@ -99,6 +113,8 @@
 - 分析维度：date, region, channel, category
 - 单位：ratio
 - 除零规则：return_null
+- 执行数据集：sales
+- SQL 聚合表达式：SUM(refund_amount) / NULLIF(SUM(revenue + refund_amount), 0)
 
 ## CAC (`cac`)
 
@@ -111,6 +127,8 @@
 - 分析维度：date, region, channel, campaign
 - 单位：CNY_per_customer
 - 除零规则：return_null
+- 执行数据集：marketing
+- SQL 聚合表达式：SUM(spend) / NULLIF(SUM(new_customers), 0)
 
 ## CVR (`cvr`)
 
@@ -123,6 +141,8 @@
 - 分析维度：date, region, channel, device
 - 单位：ratio
 - 除零规则：return_null
+- 执行数据集：traffic
+- SQL 聚合表达式：SUM(paid_orders)::numeric / NULLIF(SUM(sessions), 0)
 
 ## ROAS (`roas`)
 
@@ -135,6 +155,8 @@
 - 分析维度：date, region, channel, campaign
 - 单位：ratio
 - 除零规则：return_null
+- 执行数据集：marketing
+- SQL 聚合表达式：SUM(attributed_revenue) / NULLIF(SUM(spend), 0)
 
 ## ROI (`roi`)
 
@@ -147,3 +169,5 @@
 - 分析维度：date, region, channel, campaign
 - 单位：ratio
 - 除零规则：return_null
+- 执行数据集：marketing
+- SQL 聚合表达式：(SUM(attributed_gross_profit) - SUM(spend)) / NULLIF(SUM(spend), 0)

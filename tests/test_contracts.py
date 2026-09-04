@@ -13,7 +13,7 @@ def test_metric_catalog_has_required_contract_fields():
     expected = {"gmv", "order_count", "revenue", "gross_profit", "gross_margin", "aov", "refund_rate", "cac", "cvr", "roi", "roas"}
     metrics = {metric["id"]: metric for metric in catalog["metrics"]}
     assert expected <= set(metrics)
-    required = {"name", "definition", "formula", "source", "time_field", "grain", "filters", "dimensions", "unit", "zero_division"}
+    required = {"name", "definition", "formula", "source", "time_field", "grain", "filters", "dimensions", "unit", "zero_division", "dataset", "expression"}
     for metric in metrics.values():
         assert required <= set(metric)
 
