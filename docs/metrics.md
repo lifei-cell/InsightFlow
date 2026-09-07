@@ -74,6 +74,20 @@
 - 执行数据集：sales
 - SQL 聚合表达式：SUM(gross_profit) / NULLIF(SUM(revenue), 0)
 
+## Discount Rate (`discount_rate`)
+
+- 定义：商品折扣金额占折扣前 GMV 的比例。
+- 公式：SUM(discount_amount) / SUM(line_gmv)
+- 数据来源：orders, order_items
+- 时间字段：orders.order_time
+- 计算粒度：aggregate
+- 过滤条件：valid orders only
+- 分析维度：date, region, channel, campaign, category, subcategory, brand, product, user
+- 单位：ratio
+- 除零规则：return_null
+- 执行数据集：sales
+- SQL 聚合表达式：SUM(discount_amount) / NULLIF(SUM(gmv), 0)
+
 ## AOV (`aov`)
 
 - 定义：每个有效订单贡献的平均 Revenue。

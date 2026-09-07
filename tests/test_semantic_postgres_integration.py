@@ -11,6 +11,10 @@ import psycopg
 import pytest
 import yaml
 
+from insightflow_agent.models import AgentRequest
+from insightflow_agent.parser import NaturalLanguageIntentParser
+from insightflow_agent.planner import ControlledAnalysisPlanner
+from insightflow_agent.service import ControlledAgentService
 from insightflow_query.api import create_app
 from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.evaluation import evaluate
@@ -99,3 +103,27 @@ def test_golden_evaluation_runner_passes():
     report = evaluate(os.environ["INSIGHTFLOW_TEST_DSN"])
     assert report["cases"] == report["passed"] == 30
     assert report["failed"] == 0
+
+
+def test_controlled_agent_root_cause_matches_private_ground_truth(query_service):
+    catalog = SemanticCatalog.load()
+    truth = json.loads(
+        Path("data/fixtures/ci/ground_truth/ground_truth.json").read_text(encoding="utf-8")
+    )
+    agent = ControlledAgentService(
+        NaturalLanguageIntentParser(catalog), ControlledAnalysisPlanner(catalog), query_service
+    )
+
+    response = agent.analyze(AgentRequest(question="2026年8月毛利为什么下降"))
+
+    assert response.status == "completed"
+    path = [
+        trace.response.data[0][trace.resolved_request["dimension"]]
+        for trace in response.traces
+        if trace.operation == "drill_down"
+    ]
+    assert path == ["华东", "美妆", "Douyin"]
+    expected_path = " → ".join(truth["root_cause"]["path"])
+    assert expected_path in response.answer.summary
+    assert all(trace.response.evidence.sql.startswith(("SELECT", "WITH")) for trace in response.traces)
+    assert all(claim.evidence_id for claim in response.answer.claims)

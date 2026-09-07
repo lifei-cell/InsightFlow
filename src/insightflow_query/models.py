@@ -72,6 +72,7 @@ class DrillDownRequest(BaseModel):
     current: TimeRange
     baseline: TimeRange | None = None
     filters: list[SemanticFilter] = Field(default_factory=list, max_length=10)
+    order_by: list[SortSpec] = Field(default_factory=list, max_length=3)
     limit: int = Field(default=20, ge=1, le=100)
 
     @model_validator(mode="after")

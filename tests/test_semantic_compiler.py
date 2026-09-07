@@ -54,6 +54,20 @@ def test_compare_compiles_period_pivot(compiler):
     assert len(plan.parameters) == 9
 
 
+def test_drill_down_respects_controlled_change_order(compiler):
+    request = DrillDownRequest(
+        metric="gross_profit",
+        dimension="region",
+        current={"start": "2026-08-01", "end": "2026-08-31"},
+        baseline={"start": "2026-07-01", "end": "2026-07-31"},
+        order_by=[{"field": "change", "direction": "asc"}],
+    )
+
+    plan = compiler.compile_drill_down(request)
+
+    assert 'ORDER BY "change" ASC' in plan.sql
+
+
 def test_unknown_metric_mixed_dataset_and_unsupported_dimension_fail(compiler):
     common = {"time_range": {"start": "2026-08-01", "end": "2026-08-31"}}
     with pytest.raises(SemanticQueryError, match="unknown metric"):

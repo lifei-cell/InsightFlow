@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from insightflow_query.models import QueryResponse, SemanticFilter, SortSpec, TimeRange
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AgentRequest(StrictModel):
+    question: str = Field(min_length=2, max_length=2000)
+    as_of: date | None = None
+
+
+class Clarification(StrictModel):
+    code: Literal[
+        "metric_missing",
+        "metric_ambiguous",
+        "time_missing",
+        "time_ambiguous",
+        "unsupported_dimension",
+    ]
+    message: str
+    options: list[str] = Field(default_factory=list, max_length=20)
+
+
+class AnalysisIntent(StrictModel):
+    kind: Literal["query", "compare", "root_cause"]
+    metric_ids: list[str] = Field(min_length=1, max_length=5)
+    dimensions: list[str] = Field(default_factory=list, max_length=5)
+    current: TimeRange
+    baseline: TimeRange | None = None
+    filters: list[SemanticFilter] = Field(default_factory=list, max_length=10)
+    change_direction: Literal["increase", "decrease", "absolute"] = "absolute"
+    sort_direction: Literal["asc", "desc"] = "desc"
+
+    @model_validator(mode="after")
+    def comparison_requires_baseline(self) -> Self:
+        if self.kind in {"compare", "root_cause"} and self.baseline is None:
+            raise ValueError(f"{self.kind} intent requires a baseline period")
+        return self
+
+
+class FilterBinding(StrictModel):
+    dimension: str
+    source_step_id: str
+    source_field: str
+    row_index: int = Field(default=0, ge=0, le=99)
+
+
+class QueryStep(StrictModel):
+    operation: Literal["query"] = "query"
+    step_id: str
+    purpose: str
+    metrics: list[str] = Field(min_length=1, max_length=5)
+    dimensions: list[str] = Field(default_factory=list, max_length=5)
+    time_range: TimeRange
+    filters: list[SemanticFilter] = Field(default_factory=list, max_length=10)
+    order_by: list[SortSpec] = Field(default_factory=list, max_length=3)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class CompareStep(StrictModel):
+    operation: Literal["compare"] = "compare"
+    step_id: str
+    purpose: str
+    metric: str
+    dimensions: list[str] = Field(default_factory=list, max_length=5)
+    current: TimeRange
+    baseline: TimeRange
+    filters: list[SemanticFilter] = Field(default_factory=list, max_length=10)
+    filter_bindings: list[FilterBinding] = Field(default_factory=list, max_length=5)
+    order_by: list[SortSpec] = Field(default_factory=list, max_length=3)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class DrillDownStep(StrictModel):
+    operation: Literal["drill_down"] = "drill_down"
+    step_id: str
+    purpose: str
+    metric: str
+    dimension: str
+    current: TimeRange
+    baseline: TimeRange
+    filters: list[SemanticFilter] = Field(default_factory=list, max_length=10)
+    filter_bindings: list[FilterBinding] = Field(default_factory=list, max_length=5)
+    order_by: list[SortSpec] = Field(default_factory=list, max_length=3)
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+AnalysisStep = Annotated[QueryStep | CompareStep | DrillDownStep, Field(discriminator="operation")]
+
+
+class AnalysisPlan(StrictModel):
+    plan_version: int = 1
+    intent: AnalysisIntent
+    steps: list[AnalysisStep] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def step_ids_are_unique(self) -> Self:
+        step_ids = [step.step_id for step in self.steps]
+        if len(step_ids) != len(set(step_ids)):
+            raise ValueError("analysis plan step ids must be unique")
+        return self
+
+
+class ExecutedStep(StrictModel):
+    step_id: str
+    operation: Literal["query", "compare", "drill_down"]
+    resolved_request: dict[str, Any]
+    response: QueryResponse
+
+
+class EvidenceReference(StrictModel):
+    evidence_id: str
+    step_id: str
+    query_id: str
+    evidence_hash: str
+    catalog_hash: str
+    metric_ids: list[str]
+    row_count: int
+
+
+class NumericClaim(StrictModel):
+    claim_id: str
+    metric_id: str
+    label: str
+    value: int | float | Decimal
+    unit: str
+    source_field: str
+    selector: dict[str, str | int | float] = Field(default_factory=dict)
+    evidence_id: str
+
+
+class GroundedFinding(StrictModel):
+    text: str
+    claim_ids: list[str] = Field(default_factory=list)
+
+
+class AgentAnswer(StrictModel):
+    summary: str
+    summary_claim_ids: list[str] = Field(default_factory=list)
+    findings: list[GroundedFinding] = Field(default_factory=list)
+    claims: list[NumericClaim] = Field(default_factory=list)
+
+
+class AgentResponse(StrictModel):
+    analysis_id: str
+    status: Literal["completed", "needs_clarification"]
+    question: str
+    intent: AnalysisIntent | None = None
+    plan: AnalysisPlan | None = None
+    answer: AgentAnswer | None = None
+    clarification: Clarification | None = None
+    traces: list[ExecutedStep] = Field(default_factory=list)
+    evidence: list[EvidenceReference] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_grounding(self) -> Self:
+        if self.status == "needs_clarification":
+            if self.clarification is None or any((self.plan, self.answer, self.traces, self.evidence)):
+                raise ValueError("clarification response must not contain execution results")
+            return self
+        if self.intent is None or self.plan is None or self.answer is None or self.clarification is not None:
+            raise ValueError("completed response requires intent, plan and answer")
+        evidence_ids = {item.evidence_id for item in self.evidence}
+        if len(evidence_ids) != len(self.evidence):
+            raise ValueError("evidence ids must be unique")
+        claim_ids = {claim.claim_id for claim in self.answer.claims}
+        if len(claim_ids) != len(self.answer.claims):
+            raise ValueError("claim ids must be unique")
+        if any(claim.evidence_id not in evidence_ids for claim in self.answer.claims):
+            raise ValueError("every numeric claim must reference query evidence")
+        referenced_claims = set(self.answer.summary_claim_ids)
+        for finding in self.answer.findings:
+            referenced_claims.update(finding.claim_ids)
+        if not referenced_claims <= claim_ids:
+            raise ValueError("answer text references an unknown numeric claim")
+        if claim_ids != referenced_claims:
+            raise ValueError("every numeric claim must be referenced by answer text")
+        traces_by_step = {trace.step_id: trace for trace in self.traces}
+        evidence_by_id = {item.evidence_id: item for item in self.evidence}
+        if len(traces_by_step) != len(self.traces):
+            raise ValueError("executed step ids must be unique")
+        if {item.step_id for item in self.evidence} != set(traces_by_step):
+            raise ValueError("each executed step must have exactly one evidence reference")
+        for item in self.evidence:
+            trace = traces_by_step[item.step_id]
+            if (
+                item.query_id != trace.response.query_id
+                or item.evidence_hash != trace.response.evidence.evidence_hash
+            ):
+                raise ValueError("evidence reference does not match its executed query")
+        for claim in self.answer.claims:
+            item = evidence_by_id[claim.evidence_id]
+            rows = traces_by_step[item.step_id].response.data
+            matching = [
+                row
+                for row in rows
+                if all(str(row.get(field)) == str(value) for field, value in claim.selector.items())
+            ]
+            if not matching or claim.source_field not in matching[0]:
+                raise ValueError("numeric claim source row or field does not exist")
+            try:
+                source_value = Decimal(str(matching[0][claim.source_field]))
+                claim_value = Decimal(str(claim.value))
+            except InvalidOperation as exc:
+                raise ValueError("numeric claim source value is not numeric") from exc
+            if source_value != claim_value:
+                raise ValueError("numeric claim value differs from query result")
+        return self

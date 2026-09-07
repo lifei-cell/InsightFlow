@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "insightflow-data"
-version = "0.1.1"
-description = "Reproducible ecommerce analytics dataset foundation for InsightFlow"
+version = "0.2.0"
+description = "Controlled, evidence-grounded ecommerce analytics agent for InsightFlow"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -42,7 +42,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 branch = true
-source = ["insightflow_data", "insightflow_query"]
+source = ["insightflow_agent", "insightflow_data", "insightflow_query"]
 
 [tool.coverage.report]
 fail_under = 80

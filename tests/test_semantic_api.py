@@ -46,7 +46,7 @@ def test_metrics_and_health_endpoints():
     assert health.json()["database"] == "ok"
     metrics = request(app, "GET", "/api/v1/semantic/metrics")
     assert metrics.status_code == 200
-    assert len(metrics.json()["metrics"]) == 12
+    assert len(metrics.json()["metrics"]) == 13
 
 
 def test_query_returns_data_context_and_evidence():
@@ -125,3 +125,42 @@ def test_database_errors_return_bad_gateway():
     assert response.status_code == 502
     assert response.json()["detail"] == "database timeout"
     assert request(app, "GET", "/health").json()["status"] == "not_ready"
+
+
+def test_agent_endpoint_returns_grounded_answer_and_clarification():
+    app = create_app(FakeExecutor())
+    completed = request(
+        app,
+        "POST",
+        "/api/v1/agent/analyze",
+        json={"question": "2026年8月毛利是多少"},
+    )
+    clarification = request(
+        app,
+        "POST",
+        "/api/v1/agent/analyze",
+        json={"question": "分析2026年8月数据"},
+    )
+
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "completed"
+    assert completed.json()["answer"]["claims"][0]["evidence_id"] == "evidence_1"
+    assert clarification.status_code == 200
+    assert clarification.json()["status"] == "needs_clarification"
+    assert clarification.json()["traces"] == []
+
+
+def test_agent_endpoint_translates_query_execution_errors():
+    class FailingExecutor(FakeExecutor):
+        def execute(self, plan):
+            raise QueryExecutionError("agent database timeout")
+
+    response = request(
+        create_app(FailingExecutor()),
+        "POST",
+        "/api/v1/agent/analyze",
+        json={"question": "2026年8月毛利是多少"},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "agent database timeout"

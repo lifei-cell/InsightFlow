@@ -185,6 +185,7 @@ SELECT * FROM compared"""
                 current=request.current,
                 baseline=request.baseline,
                 filters=request.filters,
+                order_by=request.order_by,
                 limit=request.limit,
             )
             return self.compile_compare(compare, kind="drill_down")
@@ -193,6 +194,7 @@ SELECT * FROM compared"""
             dimensions=[request.dimension],
             time_range=request.current,
             filters=request.filters,
+            order_by=request.order_by,
             limit=request.limit,
         )
         plan = self.compile_query(query)

@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import uuid
+from typing import Protocol
+
+from insightflow_query.models import (
+    AnalysisRequest,
+    CompareRequest,
+    DrillDownRequest,
+    QueryResponse,
+    SemanticFilter,
+)
+
+from .answer import GroundedAnswerBuilder
+from .models import (
+    AgentRequest,
+    AgentResponse,
+    AnalysisStep,
+    Clarification,
+    EvidenceReference,
+    ExecutedStep,
+    FilterBinding,
+)
+from .parser import NaturalLanguageIntentParser
+from .planner import ControlledAnalysisPlanner
+
+
+class SemanticQueryPort(Protocol):
+    def query(self, request: AnalysisRequest) -> QueryResponse: ...
+
+    def compare(self, request: CompareRequest) -> QueryResponse: ...
+
+    def drill_down(self, request: DrillDownRequest) -> QueryResponse: ...
+
+
+class ControlledAgentService:
+    def __init__(
+        self,
+        parser: NaturalLanguageIntentParser,
+        planner: ControlledAnalysisPlanner,
+        query: SemanticQueryPort,
+    ):
+        self.parser = parser
+        self.planner = planner
+        self.query_service = query
+        self.answer_builder = GroundedAnswerBuilder(parser.catalog)
+
+    def analyze(self, request: AgentRequest) -> AgentResponse:
+        analysis_id = str(uuid.uuid4())
+        parsed = self.parser.parse(request)
+        if isinstance(parsed, Clarification):
+            return AgentResponse(
+                analysis_id=analysis_id,
+                status="needs_clarification",
+                question=request.question,
+                clarification=parsed,
+            )
+        plan = self.planner.create_plan(parsed)
+        traces = self._execute(plan.steps)
+        evidence = self._evidence(traces)
+        answer = self.answer_builder.build(parsed, traces, evidence)
+        return AgentResponse(
+            analysis_id=analysis_id,
+            status="completed",
+            question=request.question,
+            intent=parsed,
+            plan=plan,
+            answer=answer,
+            traces=traces,
+            evidence=evidence,
+        )
+
+    def _execute(self, steps: list[AnalysisStep]) -> list[ExecutedStep]:
+        traces: list[ExecutedStep] = []
+        traces_by_id: dict[str, ExecutedStep] = {}
+        for step in steps:
+            if step.operation == "query":
+                query_request = AnalysisRequest(
+                    metrics=step.metrics,
+                    dimensions=step.dimensions,
+                    time_range=step.time_range,
+                    filters=step.filters,
+                    order_by=step.order_by,
+                    limit=step.limit,
+                )
+                response = self.query_service.query(query_request)
+                resolved_request = query_request.model_dump(mode="json")
+            elif step.operation == "compare":
+                resolved_filters = self._resolve_filters(
+                    step.filters, step.filter_bindings, traces_by_id
+                )
+                if resolved_filters is None:
+                    break
+                compare_request = CompareRequest(
+                    metric=step.metric,
+                    dimensions=step.dimensions,
+                    current=step.current,
+                    baseline=step.baseline,
+                    filters=resolved_filters,
+                    order_by=step.order_by,
+                    limit=step.limit,
+                )
+                response = self.query_service.compare(compare_request)
+                resolved_request = compare_request.model_dump(mode="json")
+            else:
+                resolved_filters = self._resolve_filters(
+                    step.filters, step.filter_bindings, traces_by_id
+                )
+                if resolved_filters is None:
+                    break
+                drill_request = DrillDownRequest(
+                    metric=step.metric,
+                    dimension=step.dimension,
+                    current=step.current,
+                    baseline=step.baseline,
+                    filters=resolved_filters,
+                    order_by=step.order_by,
+                    limit=step.limit,
+                )
+                response = self.query_service.drill_down(drill_request)
+                resolved_request = drill_request.model_dump(mode="json")
+            trace = ExecutedStep(
+                step_id=step.step_id,
+                operation=step.operation,
+                resolved_request=resolved_request,
+                response=response,
+            )
+            traces.append(trace)
+            traces_by_id[step.step_id] = trace
+        return traces
+
+    @staticmethod
+    def _resolve_filters(
+        filters: list[SemanticFilter],
+        bindings: list[FilterBinding],
+        traces_by_id: dict[str, ExecutedStep],
+    ) -> list[SemanticFilter] | None:
+        resolved = list(filters)
+        for binding in bindings:
+            source = traces_by_id.get(binding.source_step_id)
+            if source is None or len(source.response.data) <= binding.row_index:
+                return None
+            value = source.response.data[binding.row_index].get(binding.source_field)
+            if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+                return None
+            resolved.append(SemanticFilter(dimension=binding.dimension, value=value))
+        return resolved
+
+    @staticmethod
+    def _evidence(traces: list[ExecutedStep]) -> list[EvidenceReference]:
+        return [
+            EvidenceReference(
+                evidence_id=f"evidence_{index}",
+                step_id=trace.step_id,
+                query_id=trace.response.query_id,
+                evidence_hash=trace.response.evidence.evidence_hash,
+                catalog_hash=trace.response.evidence.catalog_hash,
+                metric_ids=[metric.id for metric in trace.response.metric_context],
+                row_count=trace.response.evidence.row_count,
+            )
+            for index, trace in enumerate(traces, start=1)
+        ]

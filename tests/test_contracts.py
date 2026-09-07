@@ -15,6 +15,7 @@ def test_metric_catalog_has_required_contract_fields():
         "revenue",
         "gross_profit",
         "gross_margin",
+        "discount_rate",
         "aov",
         "refund_rate",
         "cac",

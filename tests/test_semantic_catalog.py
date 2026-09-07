@@ -11,7 +11,7 @@ def test_catalog_exposes_executable_public_contract():
     catalog = SemanticCatalog.load()
     contract = catalog.public_contract()
     assert len(contract["catalog_hash"]) == 64
-    assert len(contract["metrics"]) == 12
+    assert len(contract["metrics"]) == 13
     assert {metric["id"] for metric in contract["metrics"]} >= {"gmv", "gross_profit", "cac", "cvr"}
     assert "expression" not in contract["metrics"][0]
     assert "month" in catalog.context("gmv").dimensions

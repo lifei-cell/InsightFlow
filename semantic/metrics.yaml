@@ -112,6 +112,19 @@ metrics:
     zero_division: return_null
     dataset: sales
     expression: SUM(gross_profit) / NULLIF(SUM(revenue), 0)
+  - id: discount_rate
+    name: Discount Rate
+    definition: 商品折扣金额占折扣前 GMV 的比例。
+    formula: SUM(discount_amount) / SUM(line_gmv)
+    source: [orders, order_items]
+    time_field: orders.order_time
+    grain: aggregate
+    filters: [valid orders only]
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    unit: ratio
+    zero_division: return_null
+    dataset: sales
+    expression: SUM(discount_amount) / NULLIF(SUM(gmv), 0)
   - id: aov
     name: AOV
     definition: 每个有效订单贡献的平均 Revenue。

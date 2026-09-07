@@ -7,6 +7,11 @@ from typing import Any, Literal
 import uvicorn
 from fastapi import FastAPI, HTTPException
 
+from insightflow_agent.models import AgentRequest, AgentResponse
+from insightflow_agent.parser import NaturalLanguageIntentParser
+from insightflow_agent.planner import ControlledAnalysisPlanner
+from insightflow_agent.service import ControlledAgentService
+
 from .catalog import SemanticCatalog
 from .errors import QueryExecutionError, SemanticQueryError
 from .executor import PostgresExecutor, QueryExecutor
@@ -24,8 +29,8 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
 
     app = FastAPI(
         title="InsightFlow Semantic Query Engine",
-        version="0.1.1",
-        description="Allowlisted, read-only semantic analytics API for ecommerce data.",
+        version="0.2.0",
+        description="Controlled natural-language agent and allowlisted semantic analytics API.",
     )
     app.state.catalog = catalog
     app.state.executor = configured_executor
@@ -42,6 +47,14 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except QueryExecutionError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    def agent_service() -> ControlledAgentService:
+        query_service = service()
+        return ControlledAgentService(
+            NaturalLanguageIntentParser(app.state.catalog),
+            ControlledAnalysisPlanner(app.state.catalog),
+            query_service,
+        )
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -73,6 +86,15 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
     @app.post("/api/v1/analytics/drill-down", response_model=QueryResponse)
     def drill_down(request: DrillDownRequest) -> QueryResponse:
         return execute(lambda query_service: query_service.drill_down(request))
+
+    @app.post("/api/v1/agent/analyze", response_model=AgentResponse)
+    def agent_analyze(request: AgentRequest) -> AgentResponse:
+        try:
+            return agent_service().analyze(request)
+        except SemanticQueryError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except QueryExecutionError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return app
 
