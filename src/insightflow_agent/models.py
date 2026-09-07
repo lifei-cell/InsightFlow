@@ -31,6 +31,7 @@ class RuntimeVersions(StrictModel):
     answer_version: str
     catalog_version: str
     catalog_hash: str = Field(min_length=64, max_length=64)
+    intent_provider_id: str = "rules"
 
 
 class ConversationContext(StrictModel):
@@ -38,14 +39,28 @@ class ConversationContext(StrictModel):
     inherited: bool = False
 
 
+class IntentResolution(StrictModel):
+    requested_provider_id: str = "rules"
+    selected_provider_id: Literal["llm", "rules"] = "rules"
+    model_id: str = "deterministic-rules-engine"
+    model_version: str = "1.0.0"
+    attempts: int = Field(default=0, ge=0, le=10)
+    duration_ms: float = Field(default=0, ge=0)
+    fallback: bool = False
+    fallback_reason: str | None = Field(default=None, max_length=100)
+
+
+type ClarificationCode = Literal[
+    "metric_missing",
+    "metric_ambiguous",
+    "time_missing",
+    "time_ambiguous",
+    "unsupported_dimension",
+]
+
+
 class Clarification(StrictModel):
-    code: Literal[
-        "metric_missing",
-        "metric_ambiguous",
-        "time_missing",
-        "time_ambiguous",
-        "unsupported_dimension",
-    ]
+    code: ClarificationCode
     message: str
     options: list[str] = Field(default_factory=list, max_length=20)
 
@@ -181,6 +196,7 @@ class AgentResponse(StrictModel):
     answer: AgentAnswer | None = None
     clarification: Clarification | None = None
     context: ConversationContext = Field(default_factory=ConversationContext)
+    intent_resolution: IntentResolution = Field(default_factory=IntentResolution)
     versions: RuntimeVersions
     traces: list[ExecutedStep] = Field(default_factory=list)
     evidence: list[EvidenceReference] = Field(default_factory=list)

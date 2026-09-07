@@ -155,6 +155,9 @@ def test_response_contract_rejects_claim_not_matching_query_result():
     service, _ = agent_service()
     response = service.analyze(AgentRequest(question="2026年8月GMV是多少"))
     payload = response.model_dump()
+    legacy_payload = dict(payload)
+    legacy_payload.pop("intent_resolution")
+    assert AgentResponse.model_validate(legacy_payload).intent_resolution.selected_provider_id == "rules"
     payload["answer"]["claims"][0]["value"] = Decimal("999.00")
 
     with pytest.raises(ValidationError, match="differs from query result"):

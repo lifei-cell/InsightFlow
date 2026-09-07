@@ -17,8 +17,8 @@ from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.executor import PostgresExecutor
 from insightflow_query.service import SemanticQueryService
 
+from .intent_resolver import HybridIntentResolver, build_intent_resolver
 from .models import AgentRequest, AgentResponse, NumericClaim
-from .parser import NaturalLanguageIntentParser
 from .planner import ControlledAnalysisPlanner
 from .service import ControlledAgentService
 from .store import InMemoryAgentRunStore
@@ -104,6 +104,8 @@ def _evaluate_suite(
     intent_correct = 0
     fact_total = 0
     fact_correct = 0
+    llm_selected = 0
+    fallback_count = 0
     results: list[dict[str, Any]] = []
     for case in suite.cases:
         intent_total += 1
@@ -119,6 +121,10 @@ def _evaluate_suite(
                     session_id=session_id,
                 )
             )
+            if response.intent_resolution.selected_provider_id == "llm":
+                llm_selected += 1
+            if response.intent_resolution.fallback:
+                fallback_count += 1
             intent_errors = _intent_errors(response, case["expected"])
             if not intent_errors:
                 intent_correct += 1
@@ -150,6 +156,12 @@ def _evaluate_suite(
         "intent_total": intent_total,
         "fact_correct": fact_correct,
         "fact_total": fact_total,
+        "intent_accuracy": round(intent_correct / intent_total, 6) if intent_total else 0.0,
+        "numeric_fact_consistency": (
+            round(fact_correct / fact_total, 6) if fact_total else 1.0
+        ),
+        "llm_selected": llm_selected,
+        "fallback_count": fallback_count,
     }
     if expose_details:
         summary["results"] = results
@@ -163,6 +175,9 @@ def evaluate_agent(
     intent_threshold: float = 0.90,
     fact_threshold: float = 1.0,
     timeout_ms: int = 5000,
+    provider_name: str | None = None,
+    require_llm: bool = False,
+    intent_resolver: HybridIntentResolver | None = None,
 ) -> dict[str, Any]:
     if not 0 <= intent_threshold <= 1 or not 0 <= fact_threshold <= 1:
         raise EvaluationSuiteError("evaluation thresholds must be between 0 and 1")
@@ -173,12 +188,15 @@ def evaluate_agent(
             raise EvaluationSuiteError("public and private suites must use different files")
         suites.append(load_suite(private_cases, "private"))
     catalog = SemanticCatalog.load()
+    resolver = intent_resolver or build_intent_resolver(catalog, provider_name=provider_name)
+    llm_required = require_llm or resolver.requested_provider_id != "rules"
     store = InMemoryAgentRunStore()
     service = ControlledAgentService(
-        NaturalLanguageIntentParser(catalog),
+        resolver.parser,
         ControlledAnalysisPlanner(catalog),
         SemanticQueryService(catalog, PostgresExecutor(dsn, timeout_ms)),
         store,
+        resolver,
     )
     split_reports = {
         suite.visibility: _evaluate_suite(suite, service, expose_details=suite.visibility == "public")
@@ -190,16 +208,43 @@ def evaluate_agent(
     fact_total = sum(report["fact_total"] for report in split_reports.values())
     intent_accuracy = intent_correct / intent_total if intent_total else 0.0
     fact_consistency = fact_correct / fact_total if fact_total else 1.0
+    split_quality = all(
+        report["intent_accuracy"] >= intent_threshold
+        and (
+            report["fact_total"] == 0
+            or report["numeric_fact_consistency"] >= fact_threshold
+        )
+        for report in split_reports.values()
+    )
+    evaluated_cases = sum(report["cases"] for report in split_reports.values())
+    llm_selected = sum(report["llm_selected"] for report in split_reports.values())
+    fallback_count = sum(report["fallback_count"] for report in split_reports.values())
+    report_versions = service.versions
+    if resolver.provider is not None:
+        report_versions = report_versions.model_copy(
+            update={
+                "model_id": resolver.provider.model_id,
+                "model_version": resolver.provider.model_version,
+                "intent_provider_id": resolver.provider.provider_id,
+            }
+        )
     gates = {
         "intent_accuracy": intent_accuracy >= intent_threshold,
         "numeric_fact_consistency": fact_total > 0 and fact_consistency >= fact_threshold,
+        "each_split_quality": split_quality,
+        "llm_provider_coverage": not llm_required or llm_selected == evaluated_cases,
     }
     return {
-        "evaluation_version": 1,
-        "versions": service.versions.model_dump(mode="json"),
+        "evaluation_version": 2,
+        "versions": report_versions.model_dump(mode="json"),
+        "provider": {
+            "requested_provider_id": resolver.requested_provider_id,
+            "llm_required": llm_required,
+        },
         "thresholds": {
             "intent_accuracy": intent_threshold,
             "numeric_fact_consistency": fact_threshold,
+            "llm_required": llm_required,
         },
         "metrics": {
             "intent_accuracy": round(intent_accuracy, 6),
@@ -208,6 +253,8 @@ def evaluate_agent(
             "intent_total": intent_total,
             "fact_correct": fact_correct,
             "fact_total": fact_total,
+            "llm_selected": llm_selected,
+            "fallback_count": fallback_count,
         },
         "gates": gates,
         "passed": all(gates.values()),
@@ -223,6 +270,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--intent-threshold", type=float, default=0.90)
     parser.add_argument("--fact-threshold", type=float, default=1.0)
     parser.add_argument("--timeout-ms", type=int, default=5000)
+    parser.add_argument("--provider", choices=("rules", "openai"))
+    parser.add_argument("--require-llm", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     report = evaluate_agent(
@@ -232,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         args.intent_threshold,
         args.fact_threshold,
         args.timeout_ms,
+        args.provider,
+        args.require_llm,
     )
     rendered = json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n"
     if args.output:

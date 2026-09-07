@@ -145,6 +145,16 @@ def test_agent_endpoint_returns_grounded_answer_and_clarification():
     assert completed.status_code == 200
     assert completed.json()["status"] == "completed"
     assert completed.json()["answer"]["claims"][0]["evidence_id"] == "evidence_1"
+    assert completed.json()["intent_resolution"] == {
+        "requested_provider_id": "rules",
+        "selected_provider_id": "rules",
+        "model_id": "deterministic-rules-engine",
+        "model_version": "1.1.0",
+        "attempts": 0,
+        "duration_ms": completed.json()["intent_resolution"]["duration_ms"],
+        "fallback": False,
+        "fallback_reason": None,
+    }
     assert clarification.status_code == 200
     assert clarification.json()["status"] == "needs_clarification"
     assert clarification.json()["traces"] == []

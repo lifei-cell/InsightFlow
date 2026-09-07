@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "insightflow-data"
-version = "0.3.0"
+version = "0.4.0"
 description = "Controlled, evidence-grounded ecommerce analytics agent for InsightFlow"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.116",
+  "httpx>=0.28",
   "numpy>=2.2",
   "polars>=1.25",
   "pyarrow>=19",
@@ -20,7 +21,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "httpx>=0.28",
   "mypy>=1.17",
   "pytest>=8.3",
   "pytest-cov>=6.0",

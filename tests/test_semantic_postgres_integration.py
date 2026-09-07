@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from insightflow_agent.evaluation import evaluate_agent
+from insightflow_agent.intent_resolver import build_intent_resolver
 from insightflow_agent.models import AgentRequest, FeedbackRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_agent.planner import ControlledAnalysisPlanner
@@ -154,6 +155,32 @@ cases:
     assert report["metrics"]["fact_total"] == 8
     assert "results" not in report["splits"]["private"]
 
+    fallback_public = artifact_dir / "fallback-public.yaml"
+    fallback_public.write_text(
+        """version: 1
+visibility: public
+cases:
+  - id: RELEASE-01
+    question: 2026年8月GMV是多少
+    expected: {status: completed, intent: {kind: query, metric_ids: [gmv]}}
+    expected_facts:
+      - {metric_id: gmv, source_field: gmv, value: '698375.04'}
+""",
+        encoding="utf-8",
+    )
+    catalog = SemanticCatalog.load()
+    fallback_report = evaluate_agent(
+        os.environ["INSIGHTFLOW_TEST_DSN"],
+        public_cases=fallback_public,
+        intent_resolver=build_intent_resolver(
+            catalog, provider_name="openai", api_key=""
+        ),
+    )
+    assert fallback_report["gates"]["intent_accuracy"] is True
+    assert fallback_report["gates"]["numeric_fact_consistency"] is True
+    assert fallback_report["gates"]["llm_provider_coverage"] is False
+    assert fallback_report["passed"] is False
+
 
 def test_postgres_agent_run_context_and_feedback_roundtrip(query_service):
     catalog = SemanticCatalog.load()
@@ -182,7 +209,7 @@ def test_postgres_agent_run_context_and_feedback_roundtrip(query_service):
             (followup.analysis_id,),
         ).fetchone()
     assert tracked_versions == (
-        "controlled-analytics-agent",
+        "typed-intent-adapter",
         "deterministic-rules-engine",
         catalog.hash,
     )

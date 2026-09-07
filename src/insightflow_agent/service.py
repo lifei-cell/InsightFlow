@@ -13,6 +13,7 @@ from insightflow_query.models import (
 )
 
 from .answer import GroundedAnswerBuilder
+from .intent_resolver import HybridIntentResolver
 from .models import (
     AgentRequest,
     AgentResponse,
@@ -44,12 +45,14 @@ class ControlledAgentService:
         planner: ControlledAnalysisPlanner,
         query: SemanticQueryPort,
         store: AgentRunStore | None = None,
+        intent_resolver: HybridIntentResolver | None = None,
     ):
         self.parser = parser
         self.planner = planner
         self.query_service = query
         self.answer_builder = GroundedAnswerBuilder(parser.catalog)
         self.store = store or InMemoryAgentRunStore()
+        self.intent_resolver = intent_resolver or HybridIntentResolver(parser)
         self.versions = load_runtime_versions(parser.catalog)
 
     def analyze(self, request: AgentRequest) -> AgentResponse:
@@ -58,9 +61,25 @@ class ControlledAgentService:
         session_id = request.session_id or uuid.uuid4()
         previous = self.store.latest_completed(session_id)
         previous_intent = previous.response.intent if previous is not None else None
-        direct = self.parser.parse(request)
-        parsed = self.parser.parse(request, previous_intent) if previous_intent is not None else direct
-        inherited = isinstance(direct, Clarification) and not isinstance(parsed, Clarification)
+        direct = self.intent_resolver.resolve(request)
+        resolved = (
+            self.intent_resolver.resolve(request, previous_intent)
+            if previous_intent is not None and isinstance(direct.value, Clarification)
+            else direct
+        )
+        parsed = resolved.value
+        inherited = isinstance(direct.value, Clarification) and not isinstance(parsed, Clarification)
+        versions = self.versions.model_copy(
+            update={
+                "model_id": resolved.resolution.model_id,
+                "model_version": resolved.resolution.model_version,
+                "intent_provider_id": (
+                    resolved.resolution.requested_provider_id
+                    if resolved.resolution.selected_provider_id == "llm"
+                    else "rules"
+                ),
+            }
+        )
         context = ConversationContext(
             source_analysis_ids=[previous.analysis_id] if inherited and previous is not None else [],
             inherited=inherited,
@@ -74,7 +93,8 @@ class ControlledAgentService:
                 question=request.question,
                 clarification=parsed,
                 context=context,
-                versions=self.versions,
+                intent_resolution=resolved.resolution,
+                versions=versions,
             )
             self.store.record(response)
             return response
@@ -92,7 +112,8 @@ class ControlledAgentService:
             plan=plan,
             answer=answer,
             context=context,
-            versions=self.versions,
+            intent_resolution=resolved.resolution,
+            versions=versions,
             traces=traces,
             evidence=evidence,
         )

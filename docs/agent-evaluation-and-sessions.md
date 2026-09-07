@@ -24,7 +24,7 @@
 `config/agent_runtime.yaml` 是运行组件版本真源，`prompts/controlled-agent-v1.md` 是 Prompt 契约。每个 Agent 响应和数据库运行记录都包含：
 
 - Prompt ID、版本及内容 SHA-256。
-- 模型 ID 与版本；当前为 `deterministic-rules-engine/1.0.0`。
+- 实际选用的 Provider、模型 ID 与版本；降级时记录请求 Provider、尝试次数和原因。
 - Parser、Planner、Answer Builder 版本。
 - Semantic Catalog 版本与内容哈希。
 
@@ -50,5 +50,8 @@ insightflow-agent-eval `
 
 - 意图识别准确率 `>= 0.90`。
 - 关键数值事实一致率 `= 1.00`。
+- 公开集与私有集各自达标，避免汇总分数掩盖单个集合退化。
+
+LLM 发布验收使用 `--provider openai`（会自动启用 LLM 覆盖门禁）。只要任一案例发生规则降级，`llm_provider_coverage` 就失败，不能用降级结果冒充模型准确率；通过环境变量选择 Provider 时也可显式增加 `--require-llm`。
 
 数值事实不是匹配答案字符串，而是按 `metric_id + source_field + selector` 定位 `NumericClaim`，再使用 Decimal 精确比较查询证据中的原始数值。任一关键事实不一致都会使命令返回非零退出码。

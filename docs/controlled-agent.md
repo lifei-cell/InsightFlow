@@ -4,7 +4,10 @@
 
 ```text
 AgentRequest
-  → NaturalLanguageIntentParser
+  → HybridIntentResolver
+      → StructuredIntentProvider（可选）
+      → 结构校验 + SemanticCatalog 校验
+      → NaturalLanguageIntentParser（默认或降级）
   → AnalysisIntent 或 Clarification
   → ControlledAnalysisPlanner
   → AnalysisPlan（最多 8 步）
@@ -48,7 +51,7 @@ Agent 不接收、不生成也不执行 SQL。`query`、`compare`、`drill_down`
 - 出现两个时间但没有说明对比或连续趋势。
 - 请求了指标不支持的维度。
 
-当前解析器使用版本化领域词典，目标是建立确定性、可回归的 Agent 基线。后续接入 LLM 时，模型也只能产出相同的 `AnalysisIntent`，不能获得数据库或 SQL 执行权限。
+LLM Provider 只能返回严格的意图候选结构。候选经过指标、数据集、维度、过滤器和周期校验后才能转换为 `AnalysisIntent`；模型无法获得数据库、查询服务、执行工具、SQL 或查询证据。任何 Provider 故障或候选越界都会降级到版本化规则解析器。
 
 ## 数值可追溯契约
 

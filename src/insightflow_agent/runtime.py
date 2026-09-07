@@ -33,4 +33,5 @@ def load_runtime_versions(
         answer_version=str(config["components"]["answer"]),
         catalog_version=str(catalog.raw["version"]),
         catalog_hash=catalog.hash,
+        intent_provider_id="rules",
     )

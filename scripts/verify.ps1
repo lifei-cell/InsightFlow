@@ -1,5 +1,6 @@
 param(
     [string]$Dsn = $env:INSIGHTFLOW_TEST_DSN,
+    [string]$PrivateAgentCases = $env:INSIGHTFLOW_AGENT_PRIVATE_EVAL,
     [switch]$RequireDatabase
 )
 
@@ -30,5 +31,9 @@ Invoke-Python -m pytest --cov --cov-report=term-missing --cov-fail-under=80
 
 if ($Dsn) {
     Invoke-Python -m insightflow_query.evaluation --dsn $Dsn
-    Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn
+    if ($PrivateAgentCases) {
+        Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn --private-cases $PrivateAgentCases
+    } else {
+        Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn
+    }
 }

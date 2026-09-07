@@ -8,6 +8,7 @@ from uuid import UUID
 import uvicorn
 from fastapi import FastAPI, HTTPException
 
+from insightflow_agent.intent_resolver import HybridIntentResolver, build_intent_resolver
 from insightflow_agent.models import (
     AgentRequest,
     AgentResponse,
@@ -15,7 +16,6 @@ from insightflow_agent.models import (
     FeedbackRecord,
     FeedbackRequest,
 )
-from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_agent.planner import ControlledAnalysisPlanner
 from insightflow_agent.service import ControlledAgentService
 from insightflow_agent.store import (
@@ -33,9 +33,12 @@ from .service import SemanticQueryService
 
 
 def create_app(
-    executor: QueryExecutor | None = None, agent_store: AgentRunStore | None = None
+    executor: QueryExecutor | None = None,
+    agent_store: AgentRunStore | None = None,
+    intent_resolver: HybridIntentResolver | None = None,
 ) -> FastAPI:
     catalog = SemanticCatalog.load()
+    configured_resolver = intent_resolver or build_intent_resolver(catalog)
     configured_executor = executor
     if configured_executor is None:
         dsn = os.getenv("INSIGHTFLOW_DATABASE_DSN")
@@ -44,7 +47,7 @@ def create_app(
 
     app = FastAPI(
         title="InsightFlow Semantic Query Engine",
-        version="0.3.0",
+        version="0.4.0",
         description="Controlled natural-language agent and allowlisted semantic analytics API.",
     )
     app.state.catalog = catalog
@@ -54,6 +57,7 @@ def create_app(
         if isinstance(configured_executor, PostgresExecutor)
         else InMemoryAgentRunStore()
     )
+    app.state.intent_resolver = configured_resolver
 
     def service() -> SemanticQueryService:
         if app.state.executor is None:
@@ -71,10 +75,11 @@ def create_app(
     def agent_service() -> ControlledAgentService:
         query_service = service()
         return ControlledAgentService(
-            NaturalLanguageIntentParser(app.state.catalog),
+            app.state.intent_resolver.parser,
             ControlledAnalysisPlanner(app.state.catalog),
             query_service,
             app.state.agent_store,
+            app.state.intent_resolver,
         )
 
     @app.get("/health", response_model=HealthResponse)
