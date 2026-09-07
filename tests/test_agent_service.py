@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from insightflow_agent.models import AgentRequest, AgentResponse
+from insightflow_agent.models import AgentRequest, AgentResponse, FeedbackRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_agent.planner import ControlledAnalysisPlanner
 from insightflow_agent.service import ControlledAgentService
@@ -158,3 +159,27 @@ def test_response_contract_rejects_claim_not_matching_query_result():
 
     with pytest.raises(ValidationError, match="differs from query result"):
         AgentResponse.model_validate(payload)
+
+
+def test_session_context_runs_feedback_and_versions_are_recorded():
+    service, _ = agent_service()
+    session_id = uuid4()
+    first = service.analyze(
+        AgentRequest(question="2026年8月GMV是多少", session_id=session_id)
+    )
+    followup = service.analyze(AgentRequest(question="那7月呢", session_id=session_id))
+
+    assert followup.intent.metric_ids == ["gmv"]
+    assert followup.intent.current.start.isoformat() == "2026-07-01"
+    assert followup.context.inherited is True
+    assert followup.context.source_analysis_ids == [first.analysis_id]
+    assert followup.versions.catalog_hash == service.parser.catalog.hash
+    assert len(followup.versions.prompt_hash) == 64
+    runs = service.store.list_runs(session_id)
+    assert [run.turn_index for run in runs] == [1, 2]
+
+    feedback = service.store.add_feedback(
+        followup.analysis_id,
+        FeedbackRequest(rating=1, comment="结果正确"),
+    )
+    assert feedback.analysis_id == followup.analysis_id

@@ -67,9 +67,13 @@ class NaturalLanguageIntentParser:
     def __init__(self, catalog: SemanticCatalog):
         self.catalog = catalog
 
-    def parse(self, request: AgentRequest) -> AnalysisIntent | Clarification:
+    def parse(
+        self, request: AgentRequest, context: AnalysisIntent | None = None
+    ) -> AnalysisIntent | Clarification:
         question = request.question.strip()
         metric_ids = _alias_hits(question, METRIC_ALIASES)
+        if not metric_ids and context is not None:
+            metric_ids = context.metric_ids
         if not metric_ids:
             return Clarification(
                 code="metric_missing",
@@ -94,13 +98,16 @@ class NaturalLanguageIntentParser:
                 options=metric_ids,
             )
 
-        periods, unresolved_year = extract_periods(question, request.as_of)
+        effective_as_of = request.as_of or (context.current.end if context is not None else None)
+        periods, unresolved_year = extract_periods(question, effective_as_of)
         if unresolved_year or (not periods and self._contains_relative_time(question)):
             return Clarification(
                 code="time_ambiguous",
                 message="相对或省略年份的时间需要提供 as_of，或者直接说明完整年月。",
                 options=["2026年8月", "设置 as_of"],
             )
+        if not periods and context is not None:
+            periods = [context.current]
         if not periods:
             return Clarification(
                 code="time_missing",
@@ -134,6 +141,8 @@ class NaturalLanguageIntentParser:
 
         dimensions = _grouped_dimensions(question)
         filters = _filters(question)
+        if not filters and context is not None and any(word in question for word in ("再", "继续", "那")):
+            filters = context.filters
         unsupported = self._unsupported_dimensions(metrics, dimensions, filters)
         if unsupported:
             supported = sorted(set.intersection(*(set(metric.dimensions) for metric in metrics)))

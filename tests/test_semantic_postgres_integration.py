@@ -11,10 +11,12 @@ import psycopg
 import pytest
 import yaml
 
-from insightflow_agent.models import AgentRequest
+from insightflow_agent.evaluation import evaluate_agent
+from insightflow_agent.models import AgentRequest, FeedbackRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_agent.planner import ControlledAnalysisPlanner
 from insightflow_agent.service import ControlledAgentService
+from insightflow_agent.store import PostgresAgentRunStore
 from insightflow_query.api import create_app
 from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.evaluation import evaluate
@@ -127,3 +129,65 @@ def test_controlled_agent_root_cause_matches_private_ground_truth(query_service)
     assert expected_path in response.answer.summary
     assert all(trace.response.evidence.sql.startswith(("SELECT", "WITH")) for trace in response.traces)
     assert all(claim.evidence_id for claim in response.answer.claims)
+
+
+def test_agent_public_evaluation_quality_gates(artifact_dir):
+    private_cases = artifact_dir / "private-agent.yaml"
+    private_cases.write_text(
+        """version: 1
+visibility: private
+cases:
+  - id: HIDDEN-01
+    question: 2026年8月GMV是多少
+    expected: {status: completed, intent: {kind: query, metric_ids: [gmv]}}
+""",
+        encoding="utf-8",
+    )
+    report = evaluate_agent(
+        os.environ["INSIGHTFLOW_TEST_DSN"], private_cases=private_cases
+    )
+
+    assert report["passed"] is True
+    assert report["metrics"]["intent_accuracy"] >= 0.90
+    assert report["metrics"]["numeric_fact_consistency"] == 1.0
+    assert report["metrics"]["intent_total"] == 25
+    assert report["metrics"]["fact_total"] == 8
+    assert "results" not in report["splits"]["private"]
+
+
+def test_postgres_agent_run_context_and_feedback_roundtrip(query_service):
+    catalog = SemanticCatalog.load()
+    store = PostgresAgentRunStore(os.environ["INSIGHTFLOW_TEST_DSN"])
+    agent = ControlledAgentService(
+        NaturalLanguageIntentParser(catalog),
+        ControlledAnalysisPlanner(catalog),
+        query_service,
+        store,
+    )
+    first = agent.analyze(AgentRequest(question="2026年8月GMV是多少"))
+    followup = agent.analyze(
+        AgentRequest(question="那7月呢", session_id=first.session_id)
+    )
+
+    stored = store.get_run(followup.analysis_id)
+    assert stored is not None
+    assert stored.turn_index == 2
+    assert stored.response.context.source_analysis_ids == [first.analysis_id]
+    with psycopg.connect(os.environ["INSIGHTFLOW_TEST_DSN"]) as connection:
+        tracked_versions = connection.execute(
+            """
+            SELECT prompt_id, model_id, catalog_hash
+            FROM agent.analysis_runs WHERE analysis_id = %s
+            """,
+            (followup.analysis_id,),
+        ).fetchone()
+    assert tracked_versions == (
+        "controlled-analytics-agent",
+        "deterministic-rules-engine",
+        catalog.hash,
+    )
+    feedback = store.add_feedback(
+        followup.analysis_id,
+        FeedbackRequest(rating=1, comment="数据库回放正确"),
+    )
+    assert feedback.analysis_id == followup.analysis_id

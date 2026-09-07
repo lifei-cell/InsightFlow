@@ -14,3 +14,7 @@ build/
 .tmp/
 data/generated/
 artifacts/
+evals/private/*.yaml
+evals/private/*.yml
+evals/private/*.json
+!evals/private/README.md

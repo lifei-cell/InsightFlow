@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
 
 import pytest
 import yaml
 
+from insightflow_agent.evaluation import DEFAULT_PUBLIC_CASES
 from insightflow_agent.models import AgentRequest, AnalysisIntent, Clarification
 from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_query.catalog import SemanticCatalog
@@ -17,29 +17,30 @@ def parser():
 
 
 def test_agent_intent_golden_cases(parser):
-    cases = yaml.safe_load(Path("evals/agent_intent_cases.yaml").read_text(encoding="utf-8"))["cases"]
+    cases = yaml.safe_load(DEFAULT_PUBLIC_CASES.read_text(encoding="utf-8"))["cases"]
     for case in cases:
+        expected = case["expected"]
+        if expected["status"] != "completed" or case.get("session"):
+            continue
         request = AgentRequest(question=case["question"], as_of=case.get("as_of"))
         result = parser.parse(request)
         assert isinstance(result, AnalysisIntent), case["id"]
-        expected = case["expected"]
-        assert result.kind == expected["kind"], case["id"]
-        assert result.metric_ids == expected["metrics"], case["id"]
-        if "dimensions" in expected:
-            assert result.dimensions == expected["dimensions"], case["id"]
-        if "filters" in expected:
-            assert {item.dimension: item.value for item in result.filters} == expected["filters"], case["id"]
+        intent = expected["intent"]
+        assert result.kind == intent["kind"], case["id"]
+        assert result.metric_ids == intent["metric_ids"], case["id"]
+        if "dimensions" in intent:
+            assert result.dimensions == intent["dimensions"], case["id"]
         for field in ("current_start", "current_end", "baseline_start"):
-            if field not in expected:
+            if field not in intent:
                 continue
             period_name, boundary = field.split("_", 1)
             period = getattr(result, period_name)
             assert period is not None
-            assert getattr(period, boundary) == expected[field], case["id"]
-        if "sort_direction" in expected:
-            assert result.sort_direction == expected["sort_direction"], case["id"]
-        if "change_direction" in expected:
-            assert result.change_direction == expected["change_direction"], case["id"]
+            assert getattr(period, boundary).isoformat() == intent[field], case["id"]
+        if "sort_direction" in intent:
+            assert result.sort_direction == intent["sort_direction"], case["id"]
+        if "change_direction" in intent:
+            assert result.change_direction == intent["change_direction"], case["id"]
 
 
 @pytest.mark.parametrize(

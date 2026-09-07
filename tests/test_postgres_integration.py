@@ -20,4 +20,4 @@ def test_postgres_load_and_all_analysis_queries(artifact_dir, ci_profile, ci_bun
         migrations = connection.execute(
             "SELECT version, description FROM public.insightflow_schema_history ORDER BY version"
         ).fetchall()
-    assert migrations == [(1, "initial schema")]
+    assert migrations == [(1, "initial schema"), (2, "agent sessions runs feedback")]

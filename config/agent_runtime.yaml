@@ -1,0 +1,12 @@
+version: 1
+prompt:
+  id: controlled-analytics-agent
+  version: 1.0.0
+  path: prompts/controlled-agent-v1.md
+model:
+  id: deterministic-rules-engine
+  version: 1.0.0
+components:
+  parser: 1.1.0
+  planner: 1.1.0
+  answer: 1.1.0

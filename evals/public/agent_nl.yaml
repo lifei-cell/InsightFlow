@@ -1,0 +1,95 @@
+version: 1
+visibility: public
+description: 可公开的自然语言意图、会话上下文与关键数值事实回归集。
+cases:
+  - id: P01
+    question: 2026年8月GMV是多少
+    expected: {status: completed, intent: {kind: query, metric_ids: [gmv], current_start: '2026-08-01', current_end: '2026-08-31'}}
+    expected_facts:
+      - {metric_id: gmv, source_field: gmv, value: '698375.04'}
+  - id: P02
+    question: 查询2026年8月GMV和收入
+    expected: {status: completed, intent: {kind: query, metric_ids: [gmv, revenue], current_start: '2026-08-01'}}
+    expected_facts:
+      - {metric_id: gmv, source_field: gmv, value: '698375.04'}
+      - {metric_id: revenue, source_field: revenue, value: '613784.12'}
+  - id: P03
+    question: 对比2026年7月和8月各区域毛利
+    expected: {status: completed, intent: {kind: compare, metric_ids: [gross_profit], dimensions: [region], baseline_start: '2026-07-01', current_start: '2026-08-01'}}
+  - id: P04
+    question: 2026年8月毛利为什么下降
+    expected: {status: completed, intent: {kind: root_cause, metric_ids: [gross_profit], baseline_start: '2026-07-01', current_start: '2026-08-01', change_direction: decrease}}
+    expected_facts:
+      - {metric_id: gross_profit, source_field: current_value, value: '233784.62'}
+      - {metric_id: gross_profit, source_field: change, value: '-19216.35'}
+  - id: P05
+    question: 2026年8月华东美妆毛利
+    expected: {status: completed, intent: {kind: query, metric_ids: [gross_profit], current_start: '2026-08-01'}}
+  - id: P06
+    question: 2026年8月各渠道客单价最低的是谁
+    expected: {status: completed, intent: {kind: query, metric_ids: [aov], dimensions: [channel], sort_direction: asc}}
+  - id: P07
+    question: 2026年8月各类目退款率
+    expected: {status: completed, intent: {kind: query, metric_ids: [refund_rate], dimensions: [category]}}
+  - id: P08
+    question: 2026年8月CAC环比变化
+    expected: {status: completed, intent: {kind: compare, metric_ids: [cac], baseline_start: '2026-07-01'}}
+  - id: P09
+    question: 对比2026年7月和8月各设备转化率
+    expected: {status: completed, intent: {kind: compare, metric_ids: [cvr], dimensions: [device]}}
+  - id: P10
+    question: 2026-08 ROI是多少
+    expected: {status: completed, intent: {kind: query, metric_ids: [roi], current_start: '2026-08-01'}}
+  - id: P11
+    question: 2025年9月至2026年8月GMV趋势
+    expected: {status: completed, intent: {kind: query, metric_ids: [gmv], dimensions: [month], current_start: '2025-09-01', current_end: '2026-08-31'}}
+  - id: P12
+    question: 上个月各渠道ROAS
+    as_of: '2026-09-07'
+    expected: {status: completed, intent: {kind: query, metric_ids: [roas], dimensions: [channel], current_start: '2026-08-01'}}
+  - id: P13
+    question: 2026年8月订单数
+    expected: {status: completed, intent: {kind: query, metric_ids: [order_count]}}
+    expected_facts:
+      - {metric_id: order_count, source_field: order_count, value: '796'}
+  - id: P14
+    question: 2026年8月毛利率
+    expected: {status: completed, intent: {kind: query, metric_ids: [gross_margin]}}
+  - id: P15
+    question: 2026年8月促销折扣率
+    expected: {status: completed, intent: {kind: query, metric_ids: [discount_rate]}}
+  - id: P16
+    question: 2026年8月营收是多少
+    expected: {status: completed, intent: {kind: query, metric_ids: [revenue]}}
+    expected_facts:
+      - {metric_id: revenue, source_field: revenue, value: '613784.12'}
+  - id: P17
+    question: 对比2026年7月和8月GMV
+    expected: {status: completed, intent: {kind: compare, metric_ids: [gmv], baseline_start: '2026-07-01', current_start: '2026-08-01'}}
+  - id: P18
+    question: 2026年8月ROAS为什么下降
+    expected: {status: completed, intent: {kind: root_cause, metric_ids: [roas], change_direction: decrease}}
+  - id: P19
+    session: followup-period
+    question: 2026年8月GMV是多少
+    expected: {status: completed, intent: {kind: query, metric_ids: [gmv], current_start: '2026-08-01'}}
+  - id: P20
+    session: followup-period
+    question: 那7月呢
+    expected: {status: completed, intent: {kind: query, metric_ids: [gmv], current_start: '2026-07-01', current_end: '2026-07-31'}}
+    expected_facts:
+      - {metric_id: gmv, source_field: gmv, value: '707117.19'}
+  - id: P21
+    session: followup-dimension
+    question: 2026年8月各区域毛利
+    expected: {status: completed, intent: {kind: query, metric_ids: [gross_profit], dimensions: [region]}}
+  - id: P22
+    session: followup-dimension
+    question: 再按渠道看
+    expected: {status: completed, intent: {kind: query, metric_ids: [gross_profit], dimensions: [channel], current_start: '2026-08-01'}}
+  - id: P23
+    question: 分析2026年8月数据
+    expected: {status: needs_clarification, clarification_code: metric_missing}
+  - id: P24
+    question: 2026年8月各设备毛利
+    expected: {status: needs_clarification, clarification_code: unsupported_dimension}

@@ -95,4 +95,12 @@ erDiagram
 | marketing_daily | 日期×区域×渠道×活动 | metric_date | 营销效率和归因指标 |
 | traffic_daily | 日期×区域×渠道×设备 | metric_date | 流量漏斗和转化率 |
 
+## Agent 治理表
+
+| 表 | 粒度 | 用途 |
+|---|---|---|
+| agent.sessions | 每个会话一行 | 会话创建与最后更新时间 |
+| agent.analysis_runs | 每次自然语言分析一行 | 轮次、完整响应、证据及运行组件版本快照 |
+| agent.feedback | 每次用户反馈一行 | 正负反馈、备注和结构化纠正 |
+
 `order_items.product_cost` 是成交时历史成本快照，不使用当前商品标准成本回算历史毛利。完整字段类型、约束和索引以 `sql/migrations/` 中按版本排列的迁移为准。

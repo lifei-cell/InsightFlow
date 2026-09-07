@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal, Self
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -16,6 +17,25 @@ class StrictModel(BaseModel):
 class AgentRequest(StrictModel):
     question: str = Field(min_length=2, max_length=2000)
     as_of: date | None = None
+    session_id: UUID | None = None
+
+
+class RuntimeVersions(StrictModel):
+    prompt_id: str
+    prompt_version: str
+    prompt_hash: str = Field(min_length=64, max_length=64)
+    model_id: str
+    model_version: str
+    parser_version: str
+    planner_version: str
+    answer_version: str
+    catalog_version: str
+    catalog_hash: str = Field(min_length=64, max_length=64)
+
+
+class ConversationContext(StrictModel):
+    source_analysis_ids: list[str] = Field(default_factory=list, max_length=10)
+    inherited: bool = False
 
 
 class Clarification(StrictModel):
@@ -152,12 +172,16 @@ class AgentAnswer(StrictModel):
 
 class AgentResponse(StrictModel):
     analysis_id: str
+    session_id: UUID
+    duration_ms: float = Field(ge=0)
     status: Literal["completed", "needs_clarification"]
     question: str
     intent: AnalysisIntent | None = None
     plan: AnalysisPlan | None = None
     answer: AgentAnswer | None = None
     clarification: Clarification | None = None
+    context: ConversationContext = Field(default_factory=ConversationContext)
+    versions: RuntimeVersions
     traces: list[ExecutedStep] = Field(default_factory=list)
     evidence: list[EvidenceReference] = Field(default_factory=list)
 
@@ -215,3 +239,30 @@ class AgentResponse(StrictModel):
             if source_value != claim_value:
                 raise ValueError("numeric claim value differs from query result")
         return self
+
+
+class AnalysisRunRecord(StrictModel):
+    analysis_id: str
+    session_id: UUID
+    turn_index: int = Field(ge=1)
+    question: str
+    status: Literal["completed", "needs_clarification"]
+    duration_ms: float = Field(ge=0)
+    response: AgentResponse
+    versions: RuntimeVersions
+    created_at: datetime
+
+
+class FeedbackRequest(StrictModel):
+    rating: Literal[-1, 1]
+    comment: str | None = Field(default=None, max_length=2000)
+    correction: dict[str, Any] | None = None
+
+
+class FeedbackRecord(StrictModel):
+    feedback_id: UUID
+    analysis_id: str
+    rating: Literal[-1, 1]
+    comment: str | None = None
+    correction: dict[str, Any] | None = None
+    created_at: datetime

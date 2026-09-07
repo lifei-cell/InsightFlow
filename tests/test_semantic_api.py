@@ -150,6 +150,40 @@ def test_agent_endpoint_returns_grounded_answer_and_clarification():
     assert clarification.json()["traces"] == []
 
 
+def test_agent_run_context_and_feedback_endpoints():
+    app = create_app(FakeExecutor())
+    first = request(
+        app,
+        "POST",
+        "/api/v1/agent/analyze",
+        json={"question": "2026年8月GMV是多少"},
+    ).json()
+    followup = request(
+        app,
+        "POST",
+        "/api/v1/agent/analyze",
+        json={"question": "那7月呢", "session_id": first["session_id"]},
+    ).json()
+
+    assert followup["context"]["inherited"] is True
+    runs = request(
+        app, "GET", f"/api/v1/agent/sessions/{first['session_id']}/runs"
+    )
+    assert runs.status_code == 200
+    assert [run["turn_index"] for run in runs.json()] == [1, 2]
+    stored = request(app, "GET", f"/api/v1/agent/runs/{followup['analysis_id']}")
+    assert stored.json()["response"]["versions"]["model_id"] == "deterministic-rules-engine"
+    feedback = request(
+        app,
+        "POST",
+        f"/api/v1/agent/runs/{followup['analysis_id']}/feedback",
+        json={"rating": 1, "comment": "准确"},
+    )
+    assert feedback.status_code == 200
+    assert feedback.json()["analysis_id"] == followup["analysis_id"]
+    assert request(app, "GET", "/api/v1/agent/runs/00000000-0000-0000-0000-000000000000").status_code == 404
+
+
 def test_agent_endpoint_translates_query_execution_errors():
     class FailingExecutor(FakeExecutor):
         def execute(self, plan):

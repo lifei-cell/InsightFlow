@@ -3,14 +3,27 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from typing import Any, Literal
+from uuid import UUID
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
 
-from insightflow_agent.models import AgentRequest, AgentResponse
+from insightflow_agent.models import (
+    AgentRequest,
+    AgentResponse,
+    AnalysisRunRecord,
+    FeedbackRecord,
+    FeedbackRequest,
+)
 from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_agent.planner import ControlledAnalysisPlanner
 from insightflow_agent.service import ControlledAgentService
+from insightflow_agent.store import (
+    AgentRunStore,
+    InMemoryAgentRunStore,
+    PostgresAgentRunStore,
+    RunNotFoundError,
+)
 
 from .catalog import SemanticCatalog
 from .errors import QueryExecutionError, SemanticQueryError
@@ -19,7 +32,9 @@ from .models import AnalysisRequest, CompareRequest, DrillDownRequest, HealthRes
 from .service import SemanticQueryService
 
 
-def create_app(executor: QueryExecutor | None = None) -> FastAPI:
+def create_app(
+    executor: QueryExecutor | None = None, agent_store: AgentRunStore | None = None
+) -> FastAPI:
     catalog = SemanticCatalog.load()
     configured_executor = executor
     if configured_executor is None:
@@ -29,11 +44,16 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
 
     app = FastAPI(
         title="InsightFlow Semantic Query Engine",
-        version="0.2.0",
+        version="0.3.0",
         description="Controlled natural-language agent and allowlisted semantic analytics API.",
     )
     app.state.catalog = catalog
     app.state.executor = configured_executor
+    app.state.agent_store = agent_store or (
+        PostgresAgentRunStore(configured_executor.dsn)
+        if isinstance(configured_executor, PostgresExecutor)
+        else InMemoryAgentRunStore()
+    )
 
     def service() -> SemanticQueryService:
         if app.state.executor is None:
@@ -54,6 +74,7 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
             NaturalLanguageIntentParser(app.state.catalog),
             ControlledAnalysisPlanner(app.state.catalog),
             query_service,
+            app.state.agent_store,
         )
 
     @app.get("/health", response_model=HealthResponse)
@@ -95,6 +116,26 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except QueryExecutionError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @app.get("/api/v1/agent/runs/{analysis_id}", response_model=AnalysisRunRecord)
+    def get_agent_run(analysis_id: UUID) -> AnalysisRunRecord:
+        run = app.state.agent_store.get_run(str(analysis_id))
+        if run is None:
+            raise HTTPException(status_code=404, detail="analysis run not found")
+        return run
+
+    @app.get("/api/v1/agent/sessions/{session_id}/runs", response_model=list[AnalysisRunRecord])
+    def list_agent_runs(session_id: UUID, limit: int = 20) -> list[AnalysisRunRecord]:
+        if not 1 <= limit <= 100:
+            raise HTTPException(status_code=400, detail="limit must be between 1 and 100")
+        return app.state.agent_store.list_runs(session_id, limit)
+
+    @app.post("/api/v1/agent/runs/{analysis_id}/feedback", response_model=FeedbackRecord)
+    def add_agent_feedback(analysis_id: UUID, request: FeedbackRequest) -> FeedbackRecord:
+        try:
+            return app.state.agent_store.add_feedback(str(analysis_id), request)
+        except RunNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="analysis run not found") from exc
 
     return app
 

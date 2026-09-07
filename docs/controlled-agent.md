@@ -14,6 +14,7 @@ AgentRequest
   → PostgreSQL READ ONLY
   → GroundedAnswerBuilder
   → AgentResponse
+  → AgentRunStore（会话、运行、反馈）
 ```
 
 Agent 不接收、不生成也不执行 SQL。`query`、`compare`、`drill_down` 三类计划步骤会转换成现有语义查询请求，仍然受指标、数据集、维度、过滤器、时间、行数和只读事务边界约束。
@@ -61,7 +62,7 @@ Agent 不接收、不生成也不执行 SQL。`query`、`compare`、`drill_down`
 
 ## 评测
 
-`evals/agent_intent_cases.yaml` 保存确定性自然语言意图案例。PostgreSQL 集成测试使用私有 Ground Truth 验证：
+`evals/public/agent_nl.yaml` 保存可公开的自然语言意图、会话与数值事实案例；隐藏案例从 `evals/private/` 安全注入且不进入 Git。PostgreSQL 集成测试使用私有 Ground Truth 验证：
 
 ```text
 2026年8月毛利为什么下降

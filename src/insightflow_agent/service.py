@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Protocol
 
@@ -17,12 +18,15 @@ from .models import (
     AgentResponse,
     AnalysisStep,
     Clarification,
+    ConversationContext,
     EvidenceReference,
     ExecutedStep,
     FilterBinding,
 )
 from .parser import NaturalLanguageIntentParser
 from .planner import ControlledAnalysisPlanner
+from .runtime import load_runtime_versions
+from .store import AgentRunStore, InMemoryAgentRunStore
 
 
 class SemanticQueryPort(Protocol):
@@ -39,36 +43,61 @@ class ControlledAgentService:
         parser: NaturalLanguageIntentParser,
         planner: ControlledAnalysisPlanner,
         query: SemanticQueryPort,
+        store: AgentRunStore | None = None,
     ):
         self.parser = parser
         self.planner = planner
         self.query_service = query
         self.answer_builder = GroundedAnswerBuilder(parser.catalog)
+        self.store = store or InMemoryAgentRunStore()
+        self.versions = load_runtime_versions(parser.catalog)
 
     def analyze(self, request: AgentRequest) -> AgentResponse:
+        started = time.perf_counter()
         analysis_id = str(uuid.uuid4())
-        parsed = self.parser.parse(request)
+        session_id = request.session_id or uuid.uuid4()
+        previous = self.store.latest_completed(session_id)
+        previous_intent = previous.response.intent if previous is not None else None
+        direct = self.parser.parse(request)
+        parsed = self.parser.parse(request, previous_intent) if previous_intent is not None else direct
+        inherited = isinstance(direct, Clarification) and not isinstance(parsed, Clarification)
+        context = ConversationContext(
+            source_analysis_ids=[previous.analysis_id] if inherited and previous is not None else [],
+            inherited=inherited,
+        )
         if isinstance(parsed, Clarification):
-            return AgentResponse(
+            response = AgentResponse(
                 analysis_id=analysis_id,
+                session_id=session_id,
+                duration_ms=(time.perf_counter() - started) * 1000,
                 status="needs_clarification",
                 question=request.question,
                 clarification=parsed,
+                context=context,
+                versions=self.versions,
             )
+            self.store.record(response)
+            return response
         plan = self.planner.create_plan(parsed)
         traces = self._execute(plan.steps)
         evidence = self._evidence(traces)
         answer = self.answer_builder.build(parsed, traces, evidence)
-        return AgentResponse(
+        response = AgentResponse(
             analysis_id=analysis_id,
+            session_id=session_id,
+            duration_ms=(time.perf_counter() - started) * 1000,
             status="completed",
             question=request.question,
             intent=parsed,
             plan=plan,
             answer=answer,
+            context=context,
+            versions=self.versions,
             traces=traces,
             evidence=evidence,
         )
+        self.store.record(response)
+        return response
 
     def _execute(self, steps: list[AnalysisStep]) -> list[ExecutedStep]:
         traces: list[ExecutedStep] = []

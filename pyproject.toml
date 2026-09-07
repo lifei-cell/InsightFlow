@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "insightflow-data"
-version = "0.2.0"
+version = "0.3.0"
 description = "Controlled, evidence-grounded ecommerce analytics agent for InsightFlow"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -32,6 +32,7 @@ dev = [
 insightflow-data = "insightflow_data.cli:main"
 insightflow-api = "insightflow_query.api:run"
 insightflow-eval = "insightflow_query.evaluation:main"
+insightflow-agent-eval = "insightflow_agent.evaluation:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

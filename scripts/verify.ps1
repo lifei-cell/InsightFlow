@@ -30,4 +30,5 @@ Invoke-Python -m pytest --cov --cov-report=term-missing --cov-fail-under=80
 
 if ($Dsn) {
     Invoke-Python -m insightflow_query.evaluation --dsn $Dsn
+    Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn
 }

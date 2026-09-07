@@ -1,6 +1,6 @@
 # InsightFlow
 
-InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前完成阶段 2：在可复现数据、可执行语义层和工程基线之上，提供可控的自然语言意图解析、类型化计划、周期对比、自动根因下钻、澄清与可追溯答案。当前版本使用确定性解析器，尚不接入外部 LLM。
+InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前完成阶段 3：在可控分析链路之上，增加自然语言评测门禁、会话上下文、运行记录、反馈和 Prompt/模型/语义目录版本追踪。当前版本使用确定性解析器，尚不接入外部 LLM。
 
 ## 已交付
 
@@ -15,6 +15,8 @@ InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目
 - SQL 版本迁移、Ruff、Mypy、80% 分支覆盖率门禁及 PostgreSQL CI 全链路验收。
 - 自然语言 Agent API；所有执行步骤只能调用语义查询服务，数值 Claim 必须绑定查询证据。
 - 自动根因链支持销售、营销和流量数据集，并使用前序结果构造受控下钻过滤器。
+- Agent 会话、分析运行与反馈持久化；每次运行携带完整组件版本与证据快照。
+- 公开/私有自然语言评测集物理隔离，门禁要求意图准确率不低于 90%、关键数值事实一致率为 100%。
 
 ## 快速开始
 
@@ -67,10 +69,26 @@ Invoke-RestMethod `
 
 回答包含类型化 `intent`、完整 `plan`、实际执行 `traces`、查询 `evidence` 和逐项 `claims`。若指标或时间不明确，接口返回 `needs_clarification`，且不会执行查询。
 
+复用响应中的 `session_id` 可进行“那7月呢”“再按渠道看”等上下文追问。运行记录与反馈接口：
+
+```text
+GET  /api/v1/agent/runs/{analysis_id}
+GET  /api/v1/agent/sessions/{session_id}/runs
+POST /api/v1/agent/runs/{analysis_id}/feedback
+```
+
 运行 Golden Case 评测：
 
 ```powershell
 insightflow-eval --dsn "postgresql://insightflow:insightflow@127.0.0.1:54329/insightflow"
+```
+
+运行 Agent 自然语言质量门禁：
+
+```powershell
+insightflow-agent-eval `
+  --dsn "postgresql://insightflow:insightflow@127.0.0.1:54329/insightflow" `
+  --output artifacts/agent-eval-report.json
 ```
 
 百万级数据生成到 Git 忽略目录：
@@ -91,7 +109,7 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 # 快速门禁：静态检查、制品校验、单元测试和覆盖率
 ./scripts/verify.ps1
 
-# 完整门禁：额外执行迁移、PostgreSQL 集成测试和 30 条 Golden Cases
+# 完整门禁：额外执行迁移、PostgreSQL 集成测试、30 条语义案例和 Agent 质量门禁
 ./scripts/verify.ps1 `
   -Dsn "postgresql://insightflow:insightflow@127.0.0.1:54329/insightflow" `
   -RequireDatabase
@@ -106,4 +124,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [可控 Agent 核心](docs/controlled-agent.md)、[v0.2.0 验收](docs/stage-2-acceptance-report.md)、[工程基线](docs/engineering-baseline.md)、[v0.1.1 验收](docs/stage-1.1-acceptance-report.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md)、[Ground Truth](docs/ground-truth.md)、[阶段 0 验收](docs/acceptance-report.md) 和 [阶段 1 验收](docs/stage-1-acceptance-report.md)。
+更多信息见 [Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[v0.3.0 验收](docs/stage-3-acceptance-report.md)、[可控 Agent 核心](docs/controlled-agent.md)、[v0.2.0 验收](docs/stage-2-acceptance-report.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
