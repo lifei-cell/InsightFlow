@@ -6,18 +6,17 @@ import os
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
-import yaml
 import httpx
 import psycopg
+import pytest
+import yaml
 
 from insightflow_query.api import create_app
 from insightflow_query.catalog import SemanticCatalog
-from insightflow_query.executor import PostgresExecutor
 from insightflow_query.evaluation import evaluate
+from insightflow_query.executor import PostgresExecutor
 from insightflow_query.models import AnalysisRequest, CompareRequest, DrillDownRequest
 from insightflow_query.service import SemanticQueryService
-
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("INSIGHTFLOW_TEST_DSN"), reason="INSIGHTFLOW_TEST_DSN is not configured"
@@ -32,7 +31,9 @@ def query_service():
 def test_query_matches_ci_ground_truth(query_service):
     truth = json.loads(Path("data/fixtures/ci/ground_truth/ground_truth.json").read_text(encoding="utf-8"))
     response = query_service.query(
-        AnalysisRequest(metrics=["gmv", "gross_profit"], time_range={"start": "2026-08-01", "end": "2026-08-31"})
+        AnalysisRequest(
+            metrics=["gmv", "gross_profit"], time_range={"start": "2026-08-01", "end": "2026-08-31"}
+        )
     )
     assert response.data[0]["gmv"] == Decimal(truth["monthly_metrics"]["2026-08"]["gmv"])
     assert response.data[0]["gross_profit"] == Decimal(truth["monthly_metrics"]["2026-08"]["gross_profit"])

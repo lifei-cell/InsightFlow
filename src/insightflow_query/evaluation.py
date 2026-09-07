@@ -15,7 +15,6 @@ from .executor import PostgresExecutor
 from .models import AnalysisRequest, CompareRequest, DrillDownRequest
 from .service import SemanticQueryService
 
-
 DEFAULT_CASES = ROOT / "evals" / "golden_cases.yaml"
 
 

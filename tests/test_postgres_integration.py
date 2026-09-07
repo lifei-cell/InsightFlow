@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 
+import psycopg
 import pytest
 
 from insightflow_data.artifacts import write_bundle
@@ -14,3 +15,9 @@ def test_postgres_load_and_all_analysis_queries(artifact_dir, ci_profile, ci_bun
     write_bundle(ci_bundle, ci_profile, artifact_dir)
     load_postgres(artifact_dir, dsn)
     assert validate_postgres(artifact_dir, dsn) == []
+
+    with psycopg.connect(dsn) as connection:
+        migrations = connection.execute(
+            "SELECT version, description FROM public.insightflow_schema_history ORDER BY version"
+        ).fetchall()
+    assert migrations == [(1, "initial schema")]

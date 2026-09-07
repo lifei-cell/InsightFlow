@@ -6,7 +6,6 @@ import yaml
 
 from .config import ROOT
 
-
 DEFAULT_CATALOG = ROOT / "semantic" / "metrics.yaml"
 DEFAULT_DOCUMENT = ROOT / "docs" / "metrics.md"
 

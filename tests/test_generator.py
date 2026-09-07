@@ -29,9 +29,13 @@ def test_referential_integrity_and_amount_invariants(ci_bundle):
     assert set(tables["refunds"]["order_item_id"]) <= set(tables["order_items"]["order_item_id"])
     assert tables["orders"]["order_id"].n_unique() == tables["orders"].height
     assert tables["order_items"]["order_item_id"].n_unique() == tables["order_items"].height
-    assert tables["order_items"].select(
-        (pl.col("line_revenue_cents") == pl.col("line_gmv_cents") - pl.col("discount_amount_cents")).all()
-    ).item()
+    assert (
+        tables["order_items"]
+        .select(
+            (pl.col("line_revenue_cents") == pl.col("line_gmv_cents") - pl.col("discount_amount_cents")).all()
+        )
+        .item()
+    )
     assert tables["order_items"].select((pl.col("discount_amount_cents") >= 0).all()).item()
 
 

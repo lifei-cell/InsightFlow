@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any, cast
 
 import polars as pl
 
@@ -11,7 +12,6 @@ from . import __version__
 from .config import DataProfile
 from .constants import MONEY_COLUMNS, TABLE_ORDER
 from .generator import DataBundle
-
 
 PRIMARY_KEYS = {
     "users": ("user_id",),
@@ -79,7 +79,7 @@ def write_bundle(
 
     private_dir = output_dir / "ground_truth"
     private_dir.mkdir(parents=True, exist_ok=True)
-    ground_truth = dict(bundle.ground_truth)
+    ground_truth = cast(dict[str, Any], dict(bundle.ground_truth))
     ground_truth["profile_hash"] = _profile_hash(profile)
     ground_truth_path = private_dir / "ground_truth.json"
     ground_truth_path.write_text(
@@ -144,7 +144,13 @@ def validate_artifacts(output_dir: Path) -> list[str]:
             csv = pl.read_csv(csv_path, schema_overrides=money_overrides)
             parquet = pl.read_parquet(parquet_path)
             keys = list(PRIMARY_KEYS[table])
-            if csv.select(keys).sort(keys).cast(pl.String).equals(parquet.select(keys).sort(keys).cast(pl.String)) is False:
+            if (
+                csv.select(keys)
+                .sort(keys)
+                .cast(pl.String)
+                .equals(parquet.select(keys).sort(keys).cast(pl.String))
+                is False
+            ):
                 errors.append(f"primary key mismatch between CSV and Parquet: {table}")
             for column in MONEY_COLUMNS.get(table, ()):
                 if csv[column].sum() != parquet[column].sum():

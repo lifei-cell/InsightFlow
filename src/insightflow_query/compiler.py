@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from .catalog import DatasetDefinition, MetricDefinition, SemanticCatalog
 from .errors import SemanticQueryError
@@ -10,7 +10,7 @@ from .models import AnalysisRequest, CompareRequest, DrillDownRequest, SemanticF
 
 @dataclass(frozen=True)
 class QueryPlan:
-    kind: str
+    kind: Literal["query", "compare", "drill_down"]
     sql: str
     parameters: tuple[Any, ...]
     metric_ids: tuple[str, ...]
@@ -61,13 +61,11 @@ class SemanticSqlCompiler:
         invalid = [spec.field for spec in selected if spec.field not in allowed]
         if invalid:
             raise SemanticQueryError(f"order_by fields are not selected outputs: {invalid}")
-        return ", ".join(f'{self._alias(spec.field)} {spec.direction.upper()}' for spec in selected)
+        return ", ".join(f"{self._alias(spec.field)} {spec.direction.upper()}" for spec in selected)
 
     def compile_query(self, request: AnalysisRequest) -> QueryPlan:
         metrics, dataset = self._resolve(request.metrics, request.dimensions, request.filters)
-        dimensions = [
-            f"{dataset.dimensions[name]} AS {self._alias(name)}" for name in request.dimensions
-        ]
+        dimensions = [f"{dataset.dimensions[name]} AS {self._alias(name)}" for name in request.dimensions]
         metric_columns = [f"{metric.expression} AS {self._alias(metric.id)}" for metric in metrics]
         clauses = [f"{dataset.time_field} BETWEEN %s AND %s"]
         filter_clauses, filter_parameters = self._where_filters(dataset, request.filters)
@@ -78,7 +76,8 @@ class SemanticSqlCompiler:
         allowed = set(request.dimensions) | set(request.metrics)
         order_by = self._order_by(request.order_by, allowed, request.metrics[0])
         sql = (
-            "SELECT " + ",\n       ".join(dimensions + metric_columns)
+            "SELECT "
+            + ",\n       ".join(dimensions + metric_columns)
             + f"\nFROM {dataset.relation}\nWHERE "
             + "\n  AND ".join(clauses)
             + group_by
@@ -94,7 +93,9 @@ class SemanticSqlCompiler:
             output_fields=tuple(request.dimensions + request.metrics),
         )
 
-    def compile_compare(self, request: CompareRequest, kind: str = "compare") -> QueryPlan:
+    def compile_compare(
+        self, request: CompareRequest, kind: Literal["compare", "drill_down"] = "compare"
+    ) -> QueryPlan:
         metrics, dataset = self._resolve([request.metric], request.dimensions, request.filters)
         metric = metrics[0]
         dimension_select = [
@@ -114,6 +115,7 @@ class SemanticSqlCompiler:
         scoped_prefix = f"{scoped_dimensions},\n         " if scoped_dimensions else ""
         aggregated_dimensions = ", ".join(dimension_names)
         aggregated_prefix = f"{aggregated_dimensions}, " if aggregated_dimensions else ""
+        baseline_pivot = "COALESCE(MAX(metric_value) FILTER (WHERE period = 'baseline'), 0) AS baseline_value"
         sql = f"""WITH scoped AS (
   SELECT *,
          CASE
@@ -121,15 +123,15 @@ class SemanticSqlCompiler:
            WHEN {dataset.time_field} BETWEEN %s AND %s THEN 'baseline'
          END AS period
   FROM {dataset.relation}
-  WHERE {' AND '.join(scoped_where)}
+  WHERE {" AND ".join(scoped_where)}
 ), aggregated AS (
   SELECT {scoped_prefix}period,
          {metric.expression} AS metric_value
   FROM scoped
   WHERE period IS NOT NULL
-  GROUP BY {', '.join(str(index) for index in range(1, len(aggregated_group) + 1))}
+  GROUP BY {", ".join(str(index) for index in range(1, len(aggregated_group) + 1))}
 ), pivoted AS (
-  SELECT {aggregated_prefix}COALESCE(MAX(metric_value) FILTER (WHERE period = 'baseline'), 0) AS baseline_value,
+  SELECT {aggregated_prefix}{baseline_pivot},
          COALESCE(MAX(metric_value) FILTER (WHERE period = 'current'), 0) AS current_value
   FROM aggregated{pivot_group}
 ), compared AS (
@@ -143,7 +145,11 @@ class SemanticSqlCompiler:
 )
 SELECT * FROM compared"""
         allowed = set(request.dimensions) | {
-            "baseline_value", "current_value", "change", "absolute_change", "change_rate"
+            "baseline_value",
+            "current_value",
+            "change",
+            "absolute_change",
+            "change_rate",
         }
         order_by = self._order_by(request.order_by, allowed, "absolute_change")
         sql += f"\nORDER BY {order_by}\nLIMIT %s"
@@ -165,9 +171,10 @@ SELECT * FROM compared"""
             parameters=parameters,
             metric_ids=(request.metric,),
             source_relation=dataset.relation,
-            output_fields=tuple(request.dimensions + [
-                "baseline_value", "current_value", "change", "absolute_change", "change_rate"
-            ]),
+            output_fields=tuple(
+                request.dimensions
+                + ["baseline_value", "current_value", "change", "absolute_change", "change_rate"]
+            ),
         )
 
     def compile_drill_down(self, request: DrillDownRequest) -> QueryPlan:

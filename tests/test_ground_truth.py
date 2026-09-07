@@ -1,6 +1,9 @@
 def test_root_cause_is_ranked_and_explained(ci_bundle):
     truth = ci_bundle.ground_truth
-    assert truth["monthly_metrics"]["2026-08"]["gross_profit"] < truth["monthly_metrics"]["2026-07"]["gross_profit"]
+    assert (
+        truth["monthly_metrics"]["2026-08"]["gross_profit"]
+        < truth["monthly_metrics"]["2026-07"]["gross_profit"]
+    )
     assert truth["rankings"]["region"][0]["value"] == "华东"
     assert truth["rankings"]["category"][0]["value"] == "美妆"
     assert truth["rankings"]["channel"][0]["value"] == "Douyin"

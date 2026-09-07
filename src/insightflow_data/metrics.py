@@ -37,7 +37,11 @@ def item_metrics(
     # Internal generation frames carry denormalized dimensions for intervention
     # logic. The order header remains authoritative for order state and slicing.
     item_input = items.drop(
-        [name for name in ("order_time", "region", "channel", "campaign_id", "status") if name in items.columns]
+        [
+            name
+            for name in ("order_time", "region", "channel", "campaign_id", "status")
+            if name in items.columns
+        ]
     )
     if refunds.is_empty():
         refund_agg = pl.DataFrame(

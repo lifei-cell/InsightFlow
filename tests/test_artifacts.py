@@ -18,9 +18,7 @@ def test_artifact_checksums_are_reproducible(artifact_dir, ci_profile, ci_bundle
     second_dir = artifact_dir / "second"
     first = write_bundle(ci_bundle, ci_profile, first_dir)
     second = write_bundle(ci_bundle, ci_profile, second_dir)
-    assert {
-        name: value["sha256"] for name, value in first["files"].items()
-    } == {
+    assert {name: value["sha256"] for name, value in first["files"].items()} == {
         name: value["sha256"] for name, value in second["files"].items()
     }
     truth = json.loads((first_dir / "ground_truth" / "ground_truth.json").read_text(encoding="utf-8"))

@@ -16,7 +16,7 @@
 
 | 项目 | 结果 |
 |---|---|
-| 无数据库单元/API 测试 | 27 passed，8 个数据库用例按配置跳过 |
+| 无数据库单元/API 测试 | 27 passed，9 个数据库用例按配置跳过 |
 | PostgreSQL 完整测试 | 36 passed，零跳过、零警告 |
 | Golden Cases | 30/30 执行成功 |
 | CI Ground Truth 对账 | 8 月 GMV 与 Gross Profit 精确一致 |

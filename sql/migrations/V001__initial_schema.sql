@@ -1,3 +1,4 @@
+-- Initial InsightFlow data foundation and semantic-query schema.
 CREATE SCHEMA IF NOT EXISTS analytics;
 
 CREATE TABLE IF NOT EXISTS users (

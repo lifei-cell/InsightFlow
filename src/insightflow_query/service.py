@@ -11,7 +11,6 @@ from .compiler import QueryPlan, SemanticSqlCompiler
 from .executor import QueryExecutor
 from .models import AnalysisRequest, CompareRequest, DrillDownRequest, Evidence, QueryResponse
 
-
 LOGGER = logging.getLogger("insightflow.semantic_query")
 
 

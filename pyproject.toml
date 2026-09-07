@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "insightflow-data"
-version = "0.1.0"
+version = "0.1.1"
 description = "Reproducible ecommerce analytics dataset foundation for InsightFlow"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,7 +19,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["httpx>=0.28", "pytest>=8.3", "pytest-cov>=6.0"]
+dev = [
+  "httpx>=0.28",
+  "mypy>=1.17",
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff>=0.12",
+  "types-PyYAML>=6.0",
+]
 
 [project.scripts]
 insightflow-data = "insightflow_data.cli:main"
@@ -32,3 +39,27 @@ where = ["src"]
 [tool.pytest.ini_options]
 addopts = "-q -p no:cacheprovider"
 testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["insightflow_data", "insightflow_query"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+check_untyped_defs = true
+ignore_missing_imports = true
+no_implicit_optional = true
+warn_unused_ignores = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "SIM", "UP"]

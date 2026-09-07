@@ -9,7 +9,13 @@ from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.compiler import SemanticSqlCompiler
 from insightflow_query.errors import QueryExecutionError, SemanticQueryError
 from insightflow_query.executor import PostgresExecutor
-from insightflow_query.models import AnalysisRequest, CompareRequest, DrillDownRequest, SemanticFilter, TimeRange
+from insightflow_query.models import (
+    AnalysisRequest,
+    CompareRequest,
+    DrillDownRequest,
+    SemanticFilter,
+    TimeRange,
+)
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +50,7 @@ def test_compare_compiles_period_pivot(compiler):
     assert plan.kind == "compare"
     assert "SET " not in plan.sql
     assert "absolute_change" in plan.sql
-    assert "ORDER BY \"absolute_change\" DESC" in plan.sql
+    assert 'ORDER BY "absolute_change" DESC' in plan.sql
     assert len(plan.parameters) == 9
 
 
@@ -82,7 +88,9 @@ def test_executor_rejects_mutating_or_multi_statement_sql():
     with pytest.raises(QueryExecutionError):
         PostgresExecutor._assert_read_only_sql("SELECT 1; DROP TABLE orders")
     with pytest.raises(QueryExecutionError):
-        PostgresExecutor._assert_read_only_sql("WITH changed AS (DELETE FROM orders RETURNING *) SELECT * FROM changed")
+        PostgresExecutor._assert_read_only_sql(
+            "WITH changed AS (DELETE FROM orders RETURNING *) SELECT * FROM changed"
+        )
 
 
 def test_all_golden_cases_compile(compiler):

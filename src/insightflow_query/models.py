@@ -5,7 +5,6 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-
 Scalar = str | int | float
 
 
@@ -77,7 +76,11 @@ class DrillDownRequest(BaseModel):
 
     @model_validator(mode="after")
     def ranges_must_not_overlap(self) -> Self:
-        if self.baseline and self.current.start <= self.baseline.end and self.baseline.start <= self.current.end:
+        if (
+            self.baseline
+            and self.current.start <= self.baseline.end
+            and self.baseline.start <= self.current.end
+        ):
             raise ValueError("current and baseline ranges must not overlap")
         return self
 

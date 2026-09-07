@@ -12,12 +12,13 @@ from pathlib import Path
 from .artifacts import validate_artifacts, write_bundle
 from .catalog import DEFAULT_DOCUMENT, write_metric_document
 from .config import load_profile
-from .db import load_postgres, validate_postgres
+from .db import load_postgres, migrate_postgres, validate_postgres
 from .generator import generate
 
 
 def _peak_rss_bytes() -> int | None:
     if os.name == "nt":
+
         class ProcessMemoryCounters(ctypes.Structure):
             _fields_ = [
                 ("cb", ctypes.c_ulong),
@@ -31,6 +32,7 @@ def _peak_rss_bytes() -> int | None:
                 ("PagefileUsage", ctypes.c_size_t),
                 ("PeakPagefileUsage", ctypes.c_size_t),
             ]
+
         counters = ProcessMemoryCounters()
         counters.cb = ctypes.sizeof(counters)
         query = ctypes.windll.psapi.GetProcessMemoryInfo
@@ -42,7 +44,7 @@ def _peak_rss_bytes() -> int | None:
         return None
     import resource
 
-    usage = resource.getrusage(resource.RUSAGE_SELF)
+    usage = resource.getrusage(resource.RUSAGE_SELF)  # type: ignore[attr-defined]
     multiplier = 1024 if sys.platform != "darwin" else 1
     return int(usage.ru_maxrss * multiplier)
 
@@ -68,7 +70,11 @@ def _parser() -> argparse.ArgumentParser:
     validate_command.add_argument("--profile", choices=("ci", "full"), required=True)
     validate_command.add_argument("--output", type=Path)
     validate_command.add_argument("--dsn")
-    render_command = commands.add_parser("render-metrics", help="render metric documentation from the YAML contract")
+    migrate_command = commands.add_parser("migrate", help="apply pending PostgreSQL schema migrations")
+    migrate_command.add_argument("--dsn", required=True)
+    render_command = commands.add_parser(
+        "render-metrics", help="render metric documentation from the YAML contract"
+    )
     render_command.add_argument("--output", type=Path, default=DEFAULT_DOCUMENT)
     return parser
 
@@ -78,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "render-metrics":
         write_metric_document(args.output)
         print(f"Rendered metric documentation: {args.output}")
+        return 0
+    if args.command == "migrate":
+        applied = migrate_postgres(args.dsn)
+        rendered = ", ".join(f"V{version:03d}" for version in applied) or "none"
+        print(f"Applied PostgreSQL migrations: {rendered}")
         return 0
     output = args.output or _default_output(args.profile)
     if args.command == "generate":

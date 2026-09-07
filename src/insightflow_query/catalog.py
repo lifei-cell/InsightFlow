@@ -14,7 +14,6 @@ from insightflow_data.config import ROOT
 from .errors import SemanticQueryError
 from .models import MetricContext
 
-
 DEFAULT_CATALOG_PATH = ROOT / "semantic" / "metrics.yaml"
 IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
 RELATION = re.compile(r"^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$")
@@ -56,7 +55,7 @@ class SemanticCatalog:
         self._validate_cross_references()
 
     @classmethod
-    def load(cls, path: Path = DEFAULT_CATALOG_PATH) -> "SemanticCatalog":
+    def load(cls, path: Path = DEFAULT_CATALOG_PATH) -> SemanticCatalog:
         return cls(yaml.safe_load(path.read_text(encoding="utf-8")), path)
 
     @staticmethod

@@ -95,4 +95,4 @@ erDiagram
 | marketing_daily | 日期×区域×渠道×活动 | metric_date | 营销效率和归因指标 |
 | traffic_daily | 日期×区域×渠道×设备 | metric_date | 流量漏斗和转化率 |
 
-`order_items.product_cost` 是成交时历史成本快照，不使用当前商品标准成本回算历史毛利。完整字段类型、约束和索引以 `sql/schema.sql` 为准。
+`order_items.product_cost` 是成交时历史成本快照，不使用当前商品标准成本回算历史毛利。完整字段类型、约束和索引以 `sql/migrations/` 中按版本排列的迁移为准。

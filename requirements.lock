@@ -1,6 +1,7 @@
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.12.1
+ast-serialize==0.9.0
 certifi==2026.2.25
 click==8.3.1
 coverage==7.16.0
@@ -10,7 +11,11 @@ httpcore==1.0.9
 httpx==0.28.1
 idna==3.11
 iniconfig==2.3.0
+librt==0.15.0
+mypy==2.3.1
+mypy_extensions==1.1.0
 numpy==2.4.3
+pathspec==1.1.1
 pluggy==1.6.0
 polars==1.44.1
 polars-runtime-32==1.44.1
@@ -22,7 +27,9 @@ pydantic_core==2.41.5
 pytest==9.1.1
 pytest-cov==7.1.0
 PyYAML==6.0.3
+ruff==0.16.6
 starlette==1.6.0
+types-PyYAML==6.0.12.20260906
 typing_extensions==4.15.0
 typing-inspection==0.4.2
 tzdata==2026.3

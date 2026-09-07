@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import time
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -53,11 +53,14 @@ class PostgresExecutor:
                 rows = connection.execute(plan.sql, plan.parameters).fetchall()
         except psycopg.Error as exc:
             raise QueryExecutionError(f"PostgreSQL query failed: {exc.diag.message_primary or exc}") from exc
-        return ExecutionResult(rows=[dict(row) for row in rows], elapsed_ms=(time.perf_counter() - started) * 1000)
+        return ExecutionResult(
+            rows=[dict(row) for row in rows], elapsed_ms=(time.perf_counter() - started) * 1000
+        )
 
     def health(self) -> bool:
         try:
             with psycopg.connect(self.dsn, connect_timeout=2) as connection:
-                return connection.execute("SELECT 1").fetchone()[0] == 1
+                row = connection.execute("SELECT 1").fetchone()
+                return bool(row and row[0] == 1)
         except psycopg.Error:
             return False

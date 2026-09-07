@@ -4,6 +4,7 @@ from decimal import Decimal
 import httpx
 
 from insightflow_query.api import create_app
+from insightflow_query.errors import QueryExecutionError
 from insightflow_query.executor import ExecutionResult
 
 
@@ -12,8 +13,16 @@ class FakeExecutor:
         if plan.kind == "query":
             return ExecutionResult([{"region": "华东", "gross_profit": Decimal("123.45")}], 1.25)
         return ExecutionResult(
-            [{"region": "华东", "baseline_value": Decimal("200"), "current_value": Decimal("100"),
-              "change": Decimal("-100"), "absolute_change": Decimal("100"), "change_rate": Decimal("-0.5")}],
+            [
+                {
+                    "region": "华东",
+                    "baseline_value": Decimal("200"),
+                    "current_value": Decimal("100"),
+                    "change": Decimal("-100"),
+                    "absolute_change": Decimal("100"),
+                    "change_rate": Decimal("-0.5"),
+                }
+            ],
             1.5,
         )
 
@@ -95,3 +104,24 @@ def test_semantic_errors_and_unconfigured_database_are_explicit(monkeypatch):
     )
     assert response.status_code == 503
     assert request(unconfigured, "GET", "/health").json()["database"] == "unconfigured"
+
+
+def test_database_errors_return_bad_gateway():
+    class FailingExecutor(FakeExecutor):
+        def execute(self, plan):
+            raise QueryExecutionError("database timeout")
+
+        def health(self):
+            return False
+
+    app = create_app(FailingExecutor())
+    response = request(
+        app,
+        "POST",
+        "/api/v1/analytics/query",
+        json={"metrics": ["gmv"], "time_range": {"start": "2026-08-01", "end": "2026-08-31"}},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "database timeout"
+    assert request(app, "GET", "/health").json()["status"] == "not_ready"

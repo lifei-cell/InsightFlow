@@ -22,7 +22,11 @@ def _ranked_declines(metrics: pl.DataFrame, dimension: str) -> list[dict[str, ob
         .sort("decline_cents", descending=True)
     )
     return [
-        {"value": row[dimension], "decline": _money(row["decline_cents"]), "decline_cents": row["decline_cents"]}
+        {
+            "value": row[dimension],
+            "decline": _money(row["decline_cents"]),
+            "decline_cents": row["decline_cents"],
+        }
         for row in grouped.to_dicts()
     ]
 
@@ -37,7 +41,7 @@ def build_ground_truth(
 ) -> dict[str, object]:
     public_refunds = refunds.drop("_intervention")
     observed = item_metrics(orders, items, products, public_refunds)
-    monthly: dict[str, object] = {}
+    monthly: dict[str, dict[str, object]] = {}
     for month in ("2026-07", "2026-08"):
         value = totals(observed.filter(pl.col("order_time").dt.strftime("%Y-%m") == month))
         monthly[month] = {
@@ -49,8 +53,8 @@ def build_ground_truth(
             "refund_rate": value.refund_rate,
         }
 
-    july_profit = int(round(float(monthly["2026-07"]["gross_profit"]) * 100))
-    august_profit = int(round(float(monthly["2026-08"]["gross_profit"]) * 100))
+    july_profit = int(round(float(str(monthly["2026-07"]["gross_profit"])) * 100))
+    august_profit = int(round(float(str(monthly["2026-08"]["gross_profit"])) * 100))
     total_decline = july_profit - august_profit
     primary_contribution = int(
         items.filter(pl.col("_primary_anomaly"))
@@ -67,7 +71,10 @@ def build_ground_truth(
     baseline_refunds = refunds.filter(pl.col("_intervention") == "baseline").drop("_intervention")
     baseline_metrics = item_metrics(baseline_orders, baseline_items, products, baseline_refunds)
     volume_contribution = int(
-        baseline_metrics.filter(pl.col("order_id").is_in(cancelled)).select(pl.col("gross_profit_cents").sum()).item() or 0
+        baseline_metrics.filter(pl.col("order_id").is_in(cancelled))
+        .select(pl.col("gross_profit_cents").sum())
+        .item()
+        or 0
     )
     extra_refunds = refunds.filter(pl.col("_intervention") == "refund_rate_noise")
     refund_contribution = int(
@@ -81,13 +88,17 @@ def build_ground_truth(
         baseline_metrics.filter(pl.col("order_time").dt.strftime("%Y-%m") == "2026-08")
     ).gross_profit_cents
     contribution_share = primary_contribution / total_decline if total_decline else 0.0
-    rankings = {dimension: _ranked_declines(observed, dimension) for dimension in ("region", "category", "channel")}
+    rankings = {
+        dimension: _ranked_declines(observed, dimension) for dimension in ("region", "category", "channel")
+    }
 
     expected = {"region": "华东", "category": "美妆", "channel": "Douyin"}
     for dimension, expected_value in expected.items():
         actual = rankings[dimension][0]["value"]
         if actual != expected_value:
-            raise AssertionError(f"Ground truth calibration failed for {dimension}: {actual} != {expected_value}")
+            raise AssertionError(
+                f"Ground truth calibration failed for {dimension}: {actual} != {expected_value}"
+            )
     if total_decline <= 0:
         raise AssertionError("August gross profit must be lower than July")
     if contribution_share < 0.60:

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from typing import Any, Literal
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
@@ -22,7 +24,7 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
 
     app = FastAPI(
         title="InsightFlow Semantic Query Engine",
-        version="0.1.0",
+        version="0.1.1",
         description="Allowlisted, read-only semantic analytics API for ecommerce data.",
     )
     app.state.catalog = catalog
@@ -33,7 +35,7 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail="INSIGHTFLOW_DATABASE_DSN is not configured")
         return SemanticQueryService(app.state.catalog, app.state.executor)
 
-    def execute(operation):
+    def execute(operation: Callable[[SemanticQueryService], QueryResponse]) -> QueryResponse:
         try:
             return operation(service())
         except SemanticQueryError as exc:
@@ -43,7 +45,13 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
-        database = "unconfigured" if app.state.executor is None else "ok" if app.state.executor.health() else "unavailable"
+        database: Literal["ok", "unconfigured", "unavailable"] = (
+            "unconfigured"
+            if app.state.executor is None
+            else "ok"
+            if app.state.executor.health()
+            else "unavailable"
+        )
         return HealthResponse(
             status="ok" if database != "unavailable" else "not_ready",
             catalog_hash=app.state.catalog.hash,
@@ -51,7 +59,7 @@ def create_app(executor: QueryExecutor | None = None) -> FastAPI:
         )
 
     @app.get("/api/v1/semantic/metrics")
-    def metrics() -> dict:
+    def metrics() -> dict[str, Any]:
         return app.state.catalog.public_contract()
 
     @app.post("/api/v1/analytics/query", response_model=QueryResponse)

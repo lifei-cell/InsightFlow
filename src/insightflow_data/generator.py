@@ -102,7 +102,7 @@ def _generate_orders(
 
     frames: list[pl.DataFrame] = []
     order_offset = 0
-    for month_index, (month, count) in enumerate(zip(months, month_counts, strict=True)):
+    for _month_index, (month, count) in enumerate(zip(months, month_counts, strict=True)):
         days = calendar.monthrange(month.year, month.month)[1]
         slot = np.arange(count, dtype=np.int64)
         day_offset = (slot * 17 + 3) % days
@@ -125,8 +125,12 @@ def _generate_orders(
                 "month": f"{month.year:04d}-{month.month:02d}",
             }
         ).with_columns(
-            pl.concat_str(pl.lit("O"), pl.col("order_num").cast(pl.String).str.pad_start(9, "0")).alias("order_id"),
-            pl.concat_str(pl.lit("U"), pl.col("user_num").cast(pl.String).str.pad_start(7, "0")).alias("user_id"),
+            pl.concat_str(pl.lit("O"), pl.col("order_num").cast(pl.String).str.pad_start(9, "0")).alias(
+                "order_id"
+            ),
+            pl.concat_str(pl.lit("U"), pl.col("user_num").cast(pl.String).str.pad_start(7, "0")).alias(
+                "user_id"
+            ),
             pl.col("order_time").dt.replace_time_zone(profile.timezone),
         )
         frames.append(frame)
@@ -151,10 +155,14 @@ def _generate_items(
             (pl.col("template_slot") * 2654435761 + pl.col("line_number") * 97).alias("item_hash"),
         )
         .with_columns(
-            pl.concat_str(pl.lit("P"), pl.col("product_num").cast(pl.String).str.pad_start(6, "0")).alias("product_id"),
-            (1 + (pl.col("item_hash") % 10 == 0).cast(pl.Int64) + (pl.col("item_hash") % 25 == 0).cast(pl.Int64)).alias(
-                "quantity"
+            pl.concat_str(pl.lit("P"), pl.col("product_num").cast(pl.String).str.pad_start(6, "0")).alias(
+                "product_id"
             ),
+            (
+                1
+                + (pl.col("item_hash") % 10 == 0).cast(pl.Int64)
+                + (pl.col("item_hash") % 25 == 0).cast(pl.Int64)
+            ).alias("quantity"),
             pl.concat_str(("order_id", pl.lit("-"), pl.col("line_number"))).alias("order_item_id"),
         )
         .join(
@@ -214,7 +222,10 @@ def _generate_items(
 
 def _apply_appliance_cancellations(orders: pl.DataFrame, cancelled: set[str]) -> pl.DataFrame:
     return orders.with_columns(
-        pl.when(pl.col("order_id").is_in(cancelled)).then(pl.lit("CANCELLED")).otherwise(pl.col("status")).alias("status")
+        pl.when(pl.col("order_id").is_in(cancelled))
+        .then(pl.lit("CANCELLED"))
+        .otherwise(pl.col("status"))
+        .alias("status")
     )
 
 
@@ -236,7 +247,10 @@ def _generate_refunds(profile: DataProfile, orders: pl.DataFrame, items: pl.Data
         & (pl.col("item_hash") % 1000 < 29)
     )
     selected = candidates.filter(base_mask | extra_mask).with_columns(
-        pl.when(extra_mask).then(pl.lit("refund_rate_noise")).otherwise(pl.lit("baseline")).alias("_intervention")
+        pl.when(extra_mask)
+        .then(pl.lit("refund_rate_noise"))
+        .otherwise(pl.lit("baseline"))
+        .alias("_intervention")
     )
     if selected.is_empty():
         return pl.DataFrame(
@@ -265,14 +279,19 @@ def _generate_refunds(profile: DataProfile, orders: pl.DataFrame, items: pl.Data
         selected.with_row_index("refund_num", 1)
         .join(orders.select("order_id", "order_time"), on="order_id")
         .with_columns(
-            pl.concat_str(pl.lit("R"), pl.col("refund_num").cast(pl.String).str.pad_start(9, "0")).alias("refund_id"),
+            pl.concat_str(pl.lit("R"), pl.col("refund_num").cast(pl.String).str.pad_start(9, "0")).alias(
+                "refund_id"
+            ),
             pl.min_horizontal(
                 pl.col("order_time") + pl.duration(days=(pl.col("item_hash") % 7 + 1)),
                 pl.lit(max_refund_time),
             ).alias("refund_time"),
             pl.col("quantity").alias("refund_quantity"),
             pl.col("line_revenue_cents").alias("refund_amount_cents"),
-            pl.when(pl.col("item_hash") % 3 == 0).then(pl.lit("质量问题")).otherwise(pl.lit("七天无理由")).alias("reason"),
+            pl.when(pl.col("item_hash") % 3 == 0)
+            .then(pl.lit("质量问题"))
+            .otherwise(pl.lit("七天无理由"))
+            .alias("reason"),
             pl.lit("SUCCESS").alias("status"),
         )
         .select(
@@ -289,9 +308,7 @@ def _generate_refunds(profile: DataProfile, orders: pl.DataFrame, items: pl.Data
     )
 
 
-def _generate_daily_facts(
-    profile: DataProfile, metrics: pl.DataFrame
-) -> tuple[pl.DataFrame, pl.DataFrame]:
+def _generate_daily_facts(profile: DataProfile, metrics: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
     daily = (
         metrics.with_columns(pl.col("order_time").dt.date().alias("metric_date"))
         .group_by("metric_date", "region", "channel", "campaign_id")
@@ -346,7 +363,9 @@ def _generate_daily_facts(
             .alias("share")
         )
         .with_columns(
-            pl.max_horizontal((pl.col("attributed_orders") * 24 * pl.col("share") // 100), pl.lit(20)).alias("sessions")
+            pl.max_horizontal((pl.col("attributed_orders") * 24 * pl.col("share") // 100), pl.lit(20)).alias(
+                "sessions"
+            )
         )
         .with_columns(
             pl.when(

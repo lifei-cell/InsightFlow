@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 pytest-cache-files-*/
 .ruff_cache/
+.mypy_cache/
 *.py[cod]
 .coverage
 htmlcov/
