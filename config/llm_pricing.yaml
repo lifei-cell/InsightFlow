@@ -11,3 +11,10 @@ models:
     input_per_million: 0.25
     cached_input_per_million: 0.025
     output_per_million: 2.00
+  deepseek-v4-flash:
+    as_of: "2026-09-08"
+    source: https://api-docs.deepseek.com/quick_start/pricing/
+    pricing_tier: peak
+    input_per_million: 0.44
+    cached_input_per_million: 0.014
+    output_per_million: 1.32

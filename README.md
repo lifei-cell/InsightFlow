@@ -87,12 +87,14 @@ Invoke-RestMethod `
 $env:INSIGHTFLOW_LLM_PROVIDER="openai"
 $env:OPENAI_API_KEY="..."
 $env:INSIGHTFLOW_LLM_MODEL="gpt-5-mini"
+$env:INSIGHTFLOW_LLM_BASE_URL="https://api.openai.com"
 $env:INSIGHTFLOW_LLM_TIMEOUT_SECONDS="2"
 $env:INSIGHTFLOW_LLM_MAX_ATTEMPTS="3"
 insightflow-api
 ```
 
 凭据缺失、超时、限流、服务端错误、结构化输出无效或目录校验失败时，会自动使用规则引擎；`intent_resolution` 可审计实际路径。
+OpenAI Responses 兼容服务可通过 `INSIGHTFLOW_LLM_BASE_URL` 接入，基址末尾不要重复填写 `/v1`。外部服务会接收脱敏后的问题、系统提示和语义目录，启用前应完成数据出境与供应商授权。
 
 复用响应中的 `session_id` 可进行“那7月呢”“再按渠道看”等上下文追问。运行记录与反馈接口：
 

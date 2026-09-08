@@ -8,6 +8,7 @@
 
 - 受控自然语言分析 Agent，支持查询、周期对比、根因下钻、澄清和多轮上下文。
 - OpenAI Responses 类型化意图 Provider，具备严格 JSON Schema、短超时、有界重试和规则降级。
+- Responses Provider 兼容 DeepSeek 对联合类型与可空时间范围的 Schema 约束。
 - 公开与私有自然语言评测集，覆盖 220 条查询、对比、根因、澄清、对抗和多轮案例。
 - Agent 会话、分析运行和反馈的 PostgreSQL 持久化、版本快照与证据回放。
 - LLM 发布评测的调用时延、降级率、Token 用量和按版本定价的成本估算。
@@ -22,7 +23,8 @@
 ### Quality
 
 - 统一 Ruff、Mypy、80% 分支覆盖率、PostgreSQL 集成测试及语义/Agent 评测门禁。
-- PostgreSQL 基线验收：124 tests、89.61% 分支覆盖率、Semantic Golden Cases 30/30。
+- PostgreSQL 基线验收：125 tests、89.79% 分支覆盖率、Semantic Golden Cases 30/30。
 - 规则引擎公开/私有评测：意图 220/220、关键数值事实 38/38。
+- DeepSeek 真实 Provider 单请求冒烟通过；220 条完整真实评测由发布负责人中止并豁免，不记为通过。
 
 [0.5.0]: https://github.com/lifei-cell/InsightFlow/releases/tag/v0.5.0

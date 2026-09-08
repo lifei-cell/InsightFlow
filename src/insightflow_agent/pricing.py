@@ -18,6 +18,7 @@ class ModelPricing:
     currency: str
     as_of: str
     source: str
+    pricing_tier: str | None
     input_per_million: Decimal
     cached_input_per_million: Decimal
     output_per_million: Decimal
@@ -48,8 +49,9 @@ def load_model_pricing(
     return ModelPricing(
         model_id=model_id,
         currency=str(payload["currency"]),
-        as_of=str(payload["as_of"]),
-        source=str(payload["source"]),
+        as_of=str(model.get("as_of", payload["as_of"])),
+        source=str(model.get("source", payload["source"])),
+        pricing_tier=str(model["pricing_tier"]) if "pricing_tier" in model else None,
         input_per_million=Decimal(str(model["input_per_million"])),
         cached_input_per_million=Decimal(str(model["cached_input_per_million"])),
         output_per_million=Decimal(str(model["output_per_million"])),

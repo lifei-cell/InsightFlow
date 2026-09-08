@@ -48,6 +48,7 @@ class LLMEvaluationTelemetry:
                 "currency": pricing.currency,
                 "as_of": pricing.as_of,
                 "source": pricing.source,
+                "pricing_tier": pricing.pricing_tier,
                 "input_per_million": float(pricing.input_per_million),
                 "cached_input_per_million": float(pricing.cached_input_per_million),
                 "output_per_million": float(pricing.output_per_million),

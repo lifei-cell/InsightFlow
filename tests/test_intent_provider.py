@@ -138,6 +138,17 @@ def test_provider_output_enforces_disjoint_clarification_and_intent_shapes():
         IntentProviderOutput.model_validate(incomplete).to_candidate()
 
 
+def test_provider_output_applies_safe_query_defaults():
+    payload = _candidate()
+    payload["change_direction"] = None
+    payload["sort_direction"] = None
+
+    candidate = IntentProviderOutput.model_validate(payload).to_candidate()
+
+    assert candidate.change_direction == "absolute"
+    assert candidate.sort_direction == "desc"
+
+
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
@@ -186,6 +197,14 @@ def test_openai_provider_sends_only_strict_typed_intent_contract():
     assert schema["type"] == "object"
     assert set(schema["required"]) == set(schema["properties"])
     assert "oneOf" not in schema
+    assert schema["properties"]["code"]["type"] == ["string", "null"]
+    assert schema["properties"]["current"]["$ref"] == "#/$defs/IntentTimeRangePayload"
+    assert schema["$defs"]["IntentFilterPayload"]["properties"]["value"]["type"] == "array"
+    assert schema["$defs"]["IntentFilterPayload"]["properties"]["value"]["items"]["type"] == [
+        "string",
+        "integer",
+        "number",
+    ]
     serialized = json.dumps(captured, ensure_ascii=False).casefold()
     assert "relation" not in serialized
     assert '"sql"' not in serialized

@@ -119,3 +119,4 @@ def test_llm_telemetry_reports_latency_fallback_tokens_and_estimated_cost():
     assert report["latency_ms"] == {"mean": 100.0, "p95": 100, "max": 100}
     assert report["tokens"]["total"] == 1_100_000
     assert report["estimated_cost"]["amount"] == 0.405
+    assert report["estimated_cost"]["pricing"]["pricing_tier"] is None
