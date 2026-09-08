@@ -11,8 +11,34 @@ from .lexicon import DIMENSION_ALIASES, FILTER_VALUES, METRIC_ALIASES
 from .models import AgentRequest, AnalysisIntent, Clarification
 from .time_parser import comparison_baseline, extract_periods
 
-ROOT_CAUSE_WORDS = ("为什么", "根因", "原因", "归因", "怎么回事")
-COMPARE_WORDS = ("对比", "比较", "相比", "环比", "同比", "变化", "增长", "上升", "下降", "下滑")
+ROOT_CAUSE_WORDS = (
+    "为什么",
+    "为何",
+    "根因",
+    "原因",
+    "成因",
+    "归因",
+    "怎么回事",
+    "怎么会",
+    "追查",
+    "来源",
+)
+COMPARE_WORDS = (
+    "对比",
+    "比较",
+    "相比",
+    "相较",
+    "环比",
+    "同比",
+    "变化",
+    "差异",
+    "对照",
+    "前期比",
+    "增长",
+    "上升",
+    "下降",
+    "下滑",
+)
 DECREASE_WORDS = ("下降", "下滑", "减少", "降低", "变差")
 INCREASE_WORDS = ("增长", "上升", "增加", "提升", "变好")
 

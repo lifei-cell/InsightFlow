@@ -52,7 +52,9 @@ def extract_periods(question: str, as_of: date | None) -> tuple[list[TimeRange],
         return any(span[0] < end and start < span[1] for start, end in occupied)
 
     current_year: int | None = None
-    month_pattern = re.compile(r"(?:(?P<year>20\d{2})年)?(?P<month>1[0-2]|0?[1-9])月")
+    month_pattern = re.compile(
+        r"(?<![\d-])(?:(?P<year>20\d{2})年)?(?P<month>1[0-2]|0?[1-9])月"
+    )
     unresolved_year = False
     for match in month_pattern.finditer(question):
         if overlaps(match.span()):

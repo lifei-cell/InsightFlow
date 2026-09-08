@@ -1,6 +1,6 @@
 # InsightFlow
 
-InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前完成阶段 4：增加可替换的 LLM 意图 Provider、严格结构化输出、超时重试和规则引擎降级，同时保持全部查询由语义编译器执行。
+InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前版本完成 LLM 意图适配及规模化评测：公开/私有各 110 条，覆盖单轮、多轮、对抗、澄清和关键事实，同时保持全部查询由语义编译器执行。
 
 ## 已交付
 
@@ -19,6 +19,7 @@ InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目
 - 公开/私有自然语言评测集物理隔离，门禁要求意图准确率不低于 90%、关键数值事实一致率为 100%。
 - LLM 只能返回目录约束的类型化意图，不接收数据库连接、执行工具、查询轨迹或 SQL；输出不合规时自动降级到规则引擎。
 - OpenAI Responses Provider 使用严格 JSON Schema、短超时和有界重试；每次响应记录实际选用的 Provider、模型、尝试次数和降级原因。
+- 评测按查询、周期对比、根因分别统计，并对对抗、多轮场景建立独立 90% 门禁；澄清召回率单列，关键事实要求 100%。
 
 ## 快速开始
 
@@ -143,4 +144,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
+更多信息见 [v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。

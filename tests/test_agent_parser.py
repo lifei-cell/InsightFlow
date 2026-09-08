@@ -77,3 +77,27 @@ def test_year_over_year_and_explicit_date_range(parser):
     assert isinstance(date_range, AnalysisIntent)
     assert date_range.current.start == date(2026, 8, 1)
     assert date_range.current.end == date(2026, 8, 15)
+
+
+def test_iso_month_followed_by_chinese_suffix_is_not_double_parsed(parser):
+    intent = parser.parse(AgentRequest(question="拉一下2026-08月份实收收入"))
+
+    assert isinstance(intent, AnalysisIntent)
+    assert intent.metric_ids == ["revenue"]
+    assert intent.current.start == date(2026, 8, 1)
+
+
+@pytest.mark.parametrize(
+    ("question", "kind"),
+    [
+        ("2026年8月收入相较7月怎么样", "compare"),
+        ("2026年8月收入差异", "compare"),
+        ("2026年8月收入为何下降", "root_cause"),
+        ("2026年8月收入下降成因", "root_cause"),
+    ],
+)
+def test_natural_comparison_and_root_cause_phrases(parser, question, kind):
+    intent = parser.parse(AgentRequest(question=question))
+
+    assert isinstance(intent, AnalysisIntent)
+    assert intent.kind == kind

@@ -145,14 +145,17 @@ cases:
         encoding="utf-8",
     )
     report = evaluate_agent(
-        os.environ["INSIGHTFLOW_TEST_DSN"], private_cases=private_cases
+        os.environ["INSIGHTFLOW_TEST_DSN"],
+        private_cases=private_cases,
+        minimum_cases_per_split=1,
+        require_all_segments=False,
     )
 
     assert report["passed"] is True
     assert report["metrics"]["intent_accuracy"] >= 0.90
     assert report["metrics"]["numeric_fact_consistency"] == 1.0
-    assert report["metrics"]["intent_total"] == 25
-    assert report["metrics"]["fact_total"] == 8
+    assert report["metrics"]["intent_total"] == 111
+    assert report["metrics"]["fact_total"] == 19
     assert "results" not in report["splits"]["private"]
 
     fallback_public = artifact_dir / "fallback-public.yaml"
@@ -175,6 +178,8 @@ cases:
         intent_resolver=build_intent_resolver(
             catalog, provider_name="openai", api_key=""
         ),
+        minimum_cases_per_split=1,
+        require_all_segments=False,
     )
     assert fallback_report["gates"]["intent_accuracy"] is True
     assert fallback_report["gates"]["numeric_fact_consistency"] is True
