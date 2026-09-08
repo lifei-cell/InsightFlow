@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -22,6 +23,9 @@ from insightflow_agent.intent_provider import (
 from insightflow_agent.intent_resolver import HybridIntentResolver, build_intent_resolver
 from insightflow_agent.models import AgentRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
+from insightflow_agent.provider_adapter import AdapterHealth
+from insightflow_agent.provider_audit import InMemoryProviderAuditSink
+from insightflow_agent.provider_governance import ProviderGovernancePolicy
 from insightflow_query.catalog import SemanticCatalog
 
 
@@ -412,6 +416,51 @@ def test_openai_configuration_without_credentials_degrades_to_rules(monkeypatch)
     assert result.resolution.requested_provider_id == "openai-responses"
     assert result.resolution.fallback_reason == "provider_credentials_missing"
     assert result.resolution.selected_provider_id == "rules"
+
+
+class UnusedAdapter:
+    provider_id = "compatible-vendor"
+
+    def create_response(self, payload, timeout_seconds):
+        raise AssertionError("egress-disabled adapter must not be called")
+
+    def health(self, model_id, timeout_seconds) -> AdapterHealth:
+        raise AssertionError("governance must answer disabled health locally")
+
+
+def test_explicit_egress_switch_blocks_and_audits_before_provider_call():
+    catalog = SemanticCatalog.load()
+    audit = InMemoryProviderAuditSink()
+    policy = ProviderGovernancePolicy(
+        version=1,
+        egress_enabled=False,
+        max_output_tokens=600,
+        requests_per_minute=60,
+        burst=1,
+        circuit_failure_threshold=2,
+        circuit_recovery_seconds=30,
+        budget_window_seconds=3600,
+        budget_max_requests=10,
+        budget_max_cost_usd=Decimal("1"),
+        budget_reservation_cost_usd=Decimal("0.01"),
+        cost_alert_ratio=Decimal("0.8"),
+        health_ttl_seconds=30,
+        audit_path=None,
+    )
+    resolver = build_intent_resolver(
+        catalog,
+        provider_name="openai",
+        api_key="resolved-secret",
+        provider_adapter=UnusedAdapter(),
+        governance_policy=policy,
+        audit_sink=audit,
+    )
+
+    result = resolver.resolve(AgentRequest(question="2026年8月GMV是多少"))
+
+    assert result.resolution.selected_provider_id == "rules"
+    assert result.resolution.fallback_reason == "provider_egress_disabled"
+    assert [event.reason for event in audit.events] == ["provider_egress_disabled"]
 
 
 def test_provider_name_is_allowlisted():

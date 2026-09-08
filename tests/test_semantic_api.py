@@ -67,6 +67,7 @@ def test_metrics_and_health_endpoints():
     health = request(app, "GET", "/health")
     assert health.status_code == 200
     assert health.json()["database"] == "ok"
+    assert health.json()["provider"]["status"] == "unconfigured"
     metrics = request(app, "GET", "/api/v1/semantic/metrics")
     assert metrics.status_code == 200
     assert len(metrics.json()["metrics"]) == 13
@@ -181,6 +182,9 @@ def test_agent_endpoint_returns_grounded_answer_and_clarification():
         "total_tokens": 0,
         "fallback": False,
         "fallback_reason": None,
+        "provider_request_id": None,
+        "client_request_id": None,
+        "rate_limits": {},
     }
     assert clarification.status_code == 200
     assert clarification.json()["status"] == "needs_clarification"

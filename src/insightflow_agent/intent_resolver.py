@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from dataclasses import dataclass
@@ -30,7 +31,19 @@ from .models import (
     IntentResolution,
 )
 from .parser import NaturalLanguageIntentParser
+from .pricing import load_model_pricing
 from .privacy import mask_text
+from .provider_adapter import (
+    HttpOpenAICompatibleProviderAdapter,
+    OpenAICompatibleProviderAdapter,
+)
+from .provider_audit import ProviderAuditSink
+from .provider_governance import (
+    GovernedOpenAICompatibleAdapter,
+    ProviderGovernancePolicy,
+    load_governance_policy,
+)
+from .secrets import SecretManager, SecretResolutionError, resolve_api_key
 
 RULE_MODEL_ID = "deterministic-rules-engine"
 RULE_MODEL_VERSION = "1.1.0"
@@ -93,6 +106,9 @@ class HybridIntentResolver:
                     cached_input_tokens=provider_result.usage.cached_input_tokens,
                     output_tokens=provider_result.usage.output_tokens,
                     total_tokens=provider_result.usage.total_tokens,
+                    provider_request_id=provider_result.request_id,
+                    client_request_id=provider_result.client_request_id,
+                    rate_limits=provider_result.rate_limits,
                 ),
             )
         except IntentProviderError as exc:
@@ -192,10 +208,7 @@ class HybridIntentResolver:
 
     @staticmethod
     def _overlaps(current: CandidateTimeRange, baseline: CandidateTimeRange) -> bool:
-        return (
-            current.start <= baseline.end
-            and baseline.start <= current.end
-        )
+        return current.start <= baseline.end and baseline.start <= current.end
 
 
 def build_intent_resolver(
@@ -206,37 +219,68 @@ def build_intent_resolver(
     api_key: str | None = None,
     model_id: str | None = None,
     model_version: str | None = None,
+    vendor_id: str | None = None,
     prompt_path: Path = DEFAULT_PROMPT_PATH,
+    secret_manager: SecretManager | None = None,
+    provider_adapter: OpenAICompatibleProviderAdapter | None = None,
+    governance_policy: ProviderGovernancePolicy | None = None,
+    audit_sink: ProviderAuditSink | None = None,
 ) -> HybridIntentResolver:
     rules = parser or NaturalLanguageIntentParser(catalog)
     selected = (
-        provider_name if provider_name is not None else os.getenv("INSIGHTFLOW_LLM_PROVIDER") or "rules"
-    ).strip().casefold()
+        (provider_name if provider_name is not None else os.getenv("INSIGHTFLOW_LLM_PROVIDER") or "rules")
+        .strip()
+        .casefold()
+    )
     if selected == "rules":
         return HybridIntentResolver(rules)
     if selected != "openai":
         raise ValueError("INSIGHTFLOW_LLM_PROVIDER must be rules or openai")
-    resolved_key = api_key if api_key is not None else os.getenv("OPENAI_API_KEY", "")
     resolved_model = model_id or os.getenv("INSIGHTFLOW_LLM_MODEL") or "gpt-5-mini"
     resolved_version = model_version or os.getenv("INSIGHTFLOW_LLM_MODEL_VERSION") or resolved_model
+    try:
+        resolved_key = api_key if api_key is not None else resolve_api_key(secret_manager)
+    except SecretResolutionError:
+        resolved_key = None
     if not resolved_key:
         return HybridIntentResolver(
             rules,
             requested_provider_id="openai-responses",
             unavailable_reason="provider_credentials_missing",
         )
-    provider = OpenAIResponsesIntentProvider(
+    policy = governance_policy or load_governance_policy()
+    prompt = prompt_path.read_text(encoding="utf-8")
+    resolved_vendor_id = vendor_id or os.getenv("INSIGHTFLOW_LLM_VENDOR_ID") or "openai-compatible"
+    adapter = provider_adapter or HttpOpenAICompatibleProviderAdapter(
         api_key=resolved_key,
+        base_url=os.getenv("INSIGHTFLOW_LLM_BASE_URL", "https://api.openai.com"),
+        provider_id=resolved_vendor_id,
+    )
+    governed_adapter = GovernedOpenAICompatibleAdapter(
+        adapter,
+        model_id=resolved_model,
+        model_version=resolved_version,
+        pricing=load_model_pricing(resolved_model),
+        policy=policy,
+        audit_sink=audit_sink,
+        prompt_hash=_sha256_text(prompt),
+        catalog_hash=catalog.hash,
+    )
+    provider = OpenAIResponsesIntentProvider(
         model_id=resolved_model,
         model_version=resolved_version,
         catalog=catalog,
-        prompt=prompt_path.read_text(encoding="utf-8"),
+        prompt=prompt,
         timeout_seconds=float(os.getenv("INSIGHTFLOW_LLM_TIMEOUT_SECONDS", "2")),
         max_attempts=int(os.getenv("INSIGHTFLOW_LLM_MAX_ATTEMPTS", "3")),
-        base_url=os.getenv("INSIGHTFLOW_LLM_BASE_URL", "https://api.openai.com"),
+        adapter=governed_adapter,
     )
     return HybridIntentResolver(
         rules,
         provider,
         requested_provider_id=provider.provider_id,
     )
+
+
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()

@@ -2,6 +2,15 @@
 
 本项目的重要变更记录在此文件中。
 
+## [Unreleased]
+
+### Added
+
+- OpenAI-Compatible Provider Adapter，统一 Responses 调用、追踪 ID、限流响应头和供应商健康检查。
+- Provider 治理层：显式出境开关、令牌桶限流、熔断、窗口请求/成本预算、成本告警与隐私安全审计。
+- `env:`/`file:` Secret Manager 引用，以及可替换的密钥和审计协议。
+- Provider/模型快照/Prompt 哈希/价格版本回归矩阵，并接入 Agent 评测报告。
+
 ## [0.5.0] - 2026-09-08
 
 ### Added

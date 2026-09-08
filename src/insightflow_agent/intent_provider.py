@@ -19,6 +19,13 @@ from .intent_contract import (
     semantic_contract,
 )
 from .models import AnalysisIntent
+from .provider_adapter import (
+    AdapterHealth,
+    HttpOpenAICompatibleProviderAdapter,
+    OpenAICompatibleProviderAdapter,
+    ProviderTransportError,
+)
+from .provider_governance import ProviderGovernanceError
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,9 @@ class IntentProviderResult:
     attempts: int
     duration_ms: float
     usage: IntentProviderUsage = field(default_factory=IntentProviderUsage)
+    request_id: str | None = None
+    client_request_id: str | None = None
+    rate_limits: dict[str, str] = field(default_factory=dict)
 
 
 class IntentProviderError(RuntimeError):
@@ -63,7 +73,7 @@ class OpenAIResponsesIntentProvider:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: str | None = None,
         model_id: str,
         model_version: str,
         catalog: SemanticCatalog,
@@ -72,10 +82,11 @@ class OpenAIResponsesIntentProvider:
         max_attempts: int = 3,
         base_url: str = "https://api.openai.com",
         client: httpx.Client | None = None,
+        adapter: OpenAICompatibleProviderAdapter | None = None,
         sleeper: Callable[[float], None] = time.sleep,
     ):
-        if not api_key:
-            raise ValueError("OpenAI API key must not be empty")
+        if adapter is None and not api_key:
+            raise ValueError("provider API key must not be empty")
         if not 0.1 <= timeout_seconds <= 30:
             raise ValueError("timeout_seconds must be between 0.1 and 30")
         if not 1 <= max_attempts <= 5:
@@ -88,10 +99,11 @@ class OpenAIResponsesIntentProvider:
         self._prompt = prompt
         self._contract = semantic_contract(catalog)
         self._schema = intent_schema(catalog)
-        self._client = client or httpx.Client(
-            base_url=base_url.rstrip("/"),
-            timeout=httpx.Timeout(timeout_seconds),
-            headers={"Authorization": f"Bearer {api_key}"},
+        self._adapter = adapter or HttpOpenAICompatibleProviderAdapter(
+            api_key=api_key or "",
+            base_url=base_url,
+            provider_id="openai-compatible",
+            client=client,
         )
 
     def generate(
@@ -105,12 +117,10 @@ class OpenAIResponsesIntentProvider:
         last_code = "provider_unavailable"
         for attempt in range(1, self._max_attempts + 1):
             try:
-                response = self._client.post(
-                    "/v1/responses",
-                    json=payload,
-                    timeout=self._timeout_seconds,
-                )
-            except httpx.RequestError:
+                response = self._adapter.create_response(payload, self._timeout_seconds)
+            except ProviderGovernanceError as exc:
+                raise IntentProviderError(exc.code, attempt) from exc
+            except ProviderTransportError:
                 last_code = "provider_timeout_or_network"
             else:
                 if response.status_code == 429 or response.status_code >= 500:
@@ -118,7 +128,7 @@ class OpenAIResponsesIntentProvider:
                 elif response.status_code >= 400:
                     raise IntentProviderError("provider_request_rejected", attempt)
                 else:
-                    response_payload = response.json()
+                    response_payload = response.payload
                     try:
                         candidate = IntentProviderOutput.model_validate_json(
                             self._extract_output_text(response_payload)
@@ -131,10 +141,20 @@ class OpenAIResponsesIntentProvider:
                             attempts=attempt,
                             duration_ms=(time.perf_counter() - started) * 1000,
                             usage=self._extract_usage(response_payload),
+                            request_id=response.request_id,
+                            client_request_id=response.client_request_id,
+                            rate_limits=response.rate_limits,
                         )
             if attempt < self._max_attempts:
                 self._sleeper(min(0.1 * (2 ** (attempt - 1)), 0.5))
         raise IntentProviderError(last_code, self._max_attempts)
+
+    def health(self) -> AdapterHealth:
+        return self._adapter.health(self.model_id, min(self._timeout_seconds, 5.0))
+
+    def governance_snapshot(self) -> dict[str, Any] | None:
+        snapshot = getattr(self._adapter, "snapshot", None)
+        return snapshot() if callable(snapshot) else None
 
     def _payload(
         self,

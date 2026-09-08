@@ -50,6 +50,9 @@ class IntentResolution(StrictModel):
     cached_input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
     total_tokens: int = Field(default=0, ge=0)
+    provider_request_id: str | None = Field(default=None, max_length=512)
+    client_request_id: str | None = Field(default=None, max_length=512)
+    rate_limits: dict[str, str] = Field(default_factory=dict)
     fallback: bool = False
     fallback_reason: str | None = Field(default=None, max_length=100)
 

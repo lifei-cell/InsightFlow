@@ -118,7 +118,21 @@ class QueryResponse(BaseModel):
     evidence: Evidence
 
 
+class ProviderHealthResponse(BaseModel):
+    configured: bool
+    status: Literal["ok", "unconfigured", "disabled", "unavailable", "rejected", "unknown"]
+    provider_id: str | None = None
+    model_id: str | None = None
+    model_version: str | None = None
+    model_available: bool | None = None
+    checked_at: datetime | None = None
+    duration_ms: float | None = None
+    reason: str | None = None
+    governance: dict[str, Any] | None = None
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok", "not_ready"]
     catalog_hash: str
     database: Literal["ok", "unconfigured", "unavailable"]
+    provider: ProviderHealthResponse | None = None

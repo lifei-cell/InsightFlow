@@ -45,6 +45,7 @@ class LLMEvaluationTelemetry:
             )
             pricing_payload = {
                 "model_id": pricing.model_id,
+                "version": pricing.version,
                 "currency": pricing.currency,
                 "as_of": pricing.as_of,
                 "source": pricing.source,

@@ -45,7 +45,14 @@ from insightflow_agent.store_postgres import PostgresAgentRunStore
 from .catalog import SemanticCatalog
 from .errors import QueryExecutionError, SemanticQueryError
 from .executor import PostgresExecutor, QueryExecutor
-from .models import AnalysisRequest, CompareRequest, DrillDownRequest, HealthResponse, QueryResponse
+from .models import (
+    AnalysisRequest,
+    CompareRequest,
+    DrillDownRequest,
+    HealthResponse,
+    ProviderHealthResponse,
+    QueryResponse,
+)
 from .service import SemanticQueryService
 
 
@@ -134,6 +141,7 @@ def create_app(
             status="ok" if database != "unavailable" else "not_ready",
             catalog_hash=app.state.catalog.hash,
             database=database,
+            provider=_provider_health(app.state.intent_resolver),
         )
 
     @app.get("/api/v1/semantic/metrics")
@@ -247,6 +255,50 @@ def create_app(
             raise HTTPException(status_code=409, detail="idempotency key payload conflict") from exc
 
     return app
+
+
+def _provider_health(resolver: HybridIntentResolver) -> ProviderHealthResponse:
+    provider = resolver.provider
+    if provider is None:
+        reason = resolver.unavailable_reason
+        status: Literal["unconfigured", "disabled", "unavailable"] = (
+            "unconfigured"
+            if resolver.requested_provider_id == "rules"
+            else "disabled"
+            if reason == "provider_egress_disabled"
+            else "unavailable"
+        )
+        return ProviderHealthResponse(
+            configured=False,
+            status=status,
+            provider_id=resolver.requested_provider_id,
+            reason=reason,
+        )
+    health_method = getattr(provider, "health", None)
+    governance_method = getattr(provider, "governance_snapshot", None)
+    governance = governance_method() if callable(governance_method) else None
+    if not callable(health_method):
+        return ProviderHealthResponse(
+            configured=True,
+            status="unknown",
+            provider_id=provider.provider_id,
+            model_id=provider.model_id,
+            model_version=provider.model_version,
+            governance=governance,
+        )
+    health = health_method()
+    return ProviderHealthResponse(
+        configured=True,
+        status=("disabled" if health.reason == "provider_egress_disabled" else health.status),
+        provider_id=provider.provider_id,
+        model_id=provider.model_id,
+        model_version=provider.model_version,
+        model_available=health.model_available,
+        checked_at=health.checked_at,
+        duration_ms=health.duration_ms,
+        reason=health.reason,
+        governance=governance,
+    )
 
 
 app = create_app()

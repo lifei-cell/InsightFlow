@@ -86,6 +86,9 @@ Invoke-RestMethod `
 ```powershell
 $env:INSIGHTFLOW_LLM_PROVIDER="openai"
 $env:OPENAI_API_KEY="..."
+$env:INSIGHTFLOW_LLM_API_KEY_SECRET_REF="env:OPENAI_API_KEY"
+$env:INSIGHTFLOW_LLM_EGRESS_ENABLED="true"
+$env:INSIGHTFLOW_LLM_VENDOR_ID="openai"
 $env:INSIGHTFLOW_LLM_MODEL="gpt-5-mini"
 $env:INSIGHTFLOW_LLM_BASE_URL="https://api.openai.com"
 $env:INSIGHTFLOW_LLM_TIMEOUT_SECONDS="2"
@@ -93,8 +96,9 @@ $env:INSIGHTFLOW_LLM_MAX_ATTEMPTS="3"
 insightflow-api
 ```
 
-凭据缺失、超时、限流、服务端错误、结构化输出无效或目录校验失败时，会自动使用规则引擎；`intent_resolution` 可审计实际路径。
-OpenAI Responses 兼容服务可通过 `INSIGHTFLOW_LLM_BASE_URL` 接入，基址末尾不要重复填写 `/v1`。外部服务会接收脱敏后的问题、系统提示和语义目录，启用前应完成数据出境与供应商授权。
+`INSIGHTFLOW_LLM_EGRESS_ENABLED` 默认关闭，未显式开启时不会访问供应商。密钥引用支持 `env:变量名` 和 `file:挂载文件路径`；生产环境建议由 Secret Manager 注入环境变量或只包含密钥值的只读挂载文件。OpenAI Responses 兼容服务通过 `INSIGHTFLOW_LLM_BASE_URL` 接入，基址末尾不要重复填写 `/v1`。
+
+Provider 治理参数位于 [config/provider_governance.yaml](config/provider_governance.yaml)，可用同名 `INSIGHTFLOW_LLM_*` 环境变量覆盖。治理层在出境前执行令牌桶限流、熔断和窗口请求/成本预算；成本达到阈值时写告警日志及审计事件。审计默认写入 `artifacts/provider-audit.jsonl`，只保存请求 ID、哈希、用量、成本、耗时和限流响应头，不保存问题、Prompt、响应正文或密钥。凭据缺失、治理拒绝、超时、服务端错误、结构化输出无效或目录校验失败时自动使用规则引擎；`GET /health` 返回供应商与治理状态。
 
 复用响应中的 `session_id` 可进行“那7月呢”“再按渠道看”等上下文追问。运行记录与反馈接口：
 
@@ -119,7 +123,17 @@ insightflow-agent-eval `
   --output artifacts/agent-eval-report.json
 ```
 
-指定 `--provider openai` 时会自动要求全部案例由 LLM 命中；使用环境变量选择 Provider 时也可显式增加 `--require-llm`，禁止规则降级掩盖模型质量。评测报告的 `llm_metrics` 同时记录公开/私有集合及总体的降级率、平均/P95/最大调用时延、Token 用量和估算成本。成本使用 [config/llm_pricing.yaml](config/llm_pricing.yaml) 中带日期及来源的价格快照，发布前应核对当前官方价格。
+校验模型、Prompt 与价格快照的回归矩阵，或使用固定组合运行评测：
+
+```powershell
+insightflow-provider-matrix
+insightflow-agent-eval `
+  --matrix-profile "deepseek-v4-flash-0731" `
+  --dsn "postgresql://insightflow:insightflow@127.0.0.1:54329/insightflow" `
+  --private-cases "evals/private/agent_nl.yaml"
+```
+
+指定 `--provider openai` 或 `--matrix-profile` 时会自动要求全部案例由 LLM 命中；使用环境变量选择 Provider 时也可显式增加 `--require-llm`，禁止规则降级掩盖模型质量。评测报告的 `llm_metrics` 同时记录公开/私有集合及总体的降级率、平均/P95/最大调用时延、Token 用量和估算成本。成本使用 [config/llm_pricing.yaml](config/llm_pricing.yaml) 中带日期及来源的价格快照，矩阵位于 [config/provider_regression_matrix.yaml](config/provider_regression_matrix.yaml)；Prompt 或价格快照变化但未升级矩阵时，校验会失败。
 
 百万级数据生成到 Git 忽略目录：
 

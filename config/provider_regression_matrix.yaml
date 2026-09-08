@@ -1,0 +1,30 @@
+version: 1
+profiles:
+  - id: openai-gpt-5-mini-2025-08-07
+    provider: openai
+    vendor_id: openai
+    model_id: gpt-5-mini-2025-08-07
+    model_version: "2025-08-07"
+    prompt:
+      id: typed-intent-adapter
+      version: "1.0.0"
+      path: prompts/intent-provider-v1.md
+      sha256: 1c22be246b075659b3a4b0914324ab5ffb20f1f9b4ba48ff7fa23a8feb525752
+    pricing:
+      model_id: gpt-5-mini-2025-08-07
+      version: 1
+      as_of: "2026-09-08"
+  - id: deepseek-v4-flash-0731
+    provider: openai
+    vendor_id: deepseek
+    model_id: deepseek-v4-flash
+    model_version: DeepSeek-V4-Flash-0731
+    prompt:
+      id: typed-intent-adapter
+      version: "1.0.0"
+      path: prompts/intent-provider-v1.md
+      sha256: 1c22be246b075659b3a4b0914324ab5ffb20f1f9b4ba48ff7fa23a8feb525752
+    pricing:
+      model_id: deepseek-v4-flash
+      version: 1
+      as_of: "2026-09-08"

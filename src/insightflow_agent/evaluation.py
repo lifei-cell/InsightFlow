@@ -19,10 +19,15 @@ from insightflow_query.service import SemanticQueryService
 
 from .evaluation_metrics import SuiteScorecard, suite_quality_passes
 from .evaluation_telemetry import LLMEvaluationTelemetry
-from .intent_resolver import HybridIntentResolver, build_intent_resolver
+from .intent_resolver import DEFAULT_PROMPT_PATH, HybridIntentResolver, build_intent_resolver
 from .models import AgentRequest, AgentResponse, NumericClaim
 from .planner import ControlledAnalysisPlanner
 from .pricing import ModelPricing, load_model_pricing
+from .provider_matrix import (
+    DEFAULT_PROVIDER_MATRIX,
+    ProviderRegressionProfile,
+    select_provider_profile,
+)
 from .service import ControlledAgentService
 from .store_memory import InMemoryAgentRunStore
 
@@ -214,6 +219,8 @@ def evaluate_agent(
     clarification_threshold: float = 0.90,
     minimum_cases_per_split: int = 100,
     require_all_segments: bool = True,
+    matrix_profile_id: str | None = None,
+    matrix_path: Path = DEFAULT_PROVIDER_MATRIX,
 ) -> dict[str, Any]:
     if (
         not 0 <= intent_threshold <= 1
@@ -237,9 +244,30 @@ def evaluate_agent(
             )
         suites.append(private_suite)
     catalog = SemanticCatalog.load()
-    resolver = intent_resolver or build_intent_resolver(catalog, provider_name=provider_name)
+    profile: ProviderRegressionProfile | None = (
+        select_provider_profile(matrix_profile_id, matrix_path) if matrix_profile_id is not None else None
+    )
+    if profile is not None and intent_resolver is not None:
+        raise EvaluationSuiteError("matrix profile cannot be combined with an injected resolver")
+    if profile is not None and provider_name is not None and provider_name != profile.provider:
+        raise EvaluationSuiteError("matrix profile provider conflicts with --provider")
+    resolver = intent_resolver or build_intent_resolver(
+        catalog,
+        provider_name=profile.provider if profile is not None else provider_name,
+        model_id=profile.model_id if profile is not None else None,
+        model_version=profile.model_version if profile is not None else None,
+        vendor_id=profile.vendor_id if profile is not None else None,
+        prompt_path=profile.prompt_path if profile is not None else DEFAULT_PROMPT_PATH,
+    )
     llm_required = require_llm or resolver.requested_provider_id != "rules"
-    pricing = load_model_pricing(resolver.provider.model_id) if resolver.provider is not None else None
+    pricing_model_id = (
+        profile.pricing_model_id
+        if profile is not None
+        else resolver.provider.model_id
+        if resolver.provider is not None
+        else None
+    )
+    pricing = load_model_pricing(pricing_model_id) if pricing_model_id is not None else None
     store = InMemoryAgentRunStore()
     service = ControlledAgentService(
         resolver.parser,
@@ -303,12 +331,15 @@ def evaluate_agent(
         "llm_provider_coverage": not llm_required or llm_selected == evaluated_cases,
     }
     return {
-        "evaluation_version": 3,
+        "evaluation_version": 4,
         "versions": report_versions.model_dump(mode="json"),
         "provider": {
             "requested_provider_id": resolver.requested_provider_id,
             "llm_required": llm_required,
         },
+        "regression_profile": (
+            profile.report(pricing) if profile is not None and pricing is not None else None
+        ),
         "thresholds": {
             "intent_accuracy": intent_threshold,
             "numeric_fact_consistency": fact_threshold,
@@ -345,6 +376,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--minimum-cases-per-split", type=int, default=100)
     parser.add_argument("--timeout-ms", type=int, default=5000)
     parser.add_argument("--provider", choices=("rules", "openai"))
+    parser.add_argument("--matrix-profile")
+    parser.add_argument("--matrix", type=Path, default=DEFAULT_PROVIDER_MATRIX)
     parser.add_argument("--require-llm", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
@@ -359,6 +392,8 @@ def main(argv: list[str] | None = None) -> int:
         require_llm=args.require_llm,
         clarification_threshold=args.clarification_threshold,
         minimum_cases_per_split=args.minimum_cases_per_split,
+        matrix_profile_id=args.matrix_profile,
+        matrix_path=args.matrix,
     )
     rendered = json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n"
     if args.output:

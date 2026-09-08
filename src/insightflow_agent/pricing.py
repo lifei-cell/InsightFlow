@@ -15,6 +15,7 @@ ONE_MILLION = Decimal(1_000_000)
 @dataclass(frozen=True)
 class ModelPricing:
     model_id: str
+    version: int
     currency: str
     as_of: str
     source: str
@@ -48,6 +49,7 @@ def load_model_pricing(
         return None
     return ModelPricing(
         model_id=model_id,
+        version=int(payload["version"]),
         currency=str(payload["currency"]),
         as_of=str(model.get("as_of", payload["as_of"])),
         source=str(model.get("source", payload["source"])),
