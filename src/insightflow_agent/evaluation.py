@@ -18,9 +18,11 @@ from insightflow_query.executor import PostgresExecutor
 from insightflow_query.service import SemanticQueryService
 
 from .evaluation_metrics import SuiteScorecard, suite_quality_passes
+from .evaluation_telemetry import LLMEvaluationTelemetry
 from .intent_resolver import HybridIntentResolver, build_intent_resolver
 from .models import AgentRequest, AgentResponse, NumericClaim
 from .planner import ControlledAnalysisPlanner
+from .pricing import ModelPricing, load_model_pricing
 from .service import ControlledAgentService
 from .store_memory import InMemoryAgentRunStore
 
@@ -44,9 +46,7 @@ def load_suite(path: Path, expected_visibility: Literal["public", "private"]) ->
     raw = path.read_bytes()
     payload = yaml.safe_load(raw)
     if payload.get("visibility") != expected_visibility:
-        raise EvaluationSuiteError(
-            f"suite {path} must declare visibility={expected_visibility}"
-        )
+        raise EvaluationSuiteError(f"suite {path} must declare visibility={expected_visibility}")
     cases = payload.get("cases")
     if not isinstance(cases, list) or not cases:
         raise EvaluationSuiteError(f"suite {path} must contain non-empty cases")
@@ -83,9 +83,7 @@ def _intent_errors(response: AgentResponse, expected: dict[str, Any]) -> list[st
     if response.status == "needs_clarification":
         actual_code = response.clarification.code if response.clarification else None
         if actual_code != expected.get("clarification_code"):
-            errors.append(
-                f"clarification expected {expected.get('clarification_code')}, got {actual_code}"
-            )
+            errors.append(f"clarification expected {expected.get('clarification_code')}, got {actual_code}")
         return errors
     assert response.intent is not None
     actual = response.intent.model_dump(mode="json")
@@ -113,9 +111,14 @@ def _fact_matches(claim: NumericClaim, expected: dict[str, Any]) -> bool:
 
 
 def _evaluate_suite(
-    suite: LoadedSuite, service: ControlledAgentService, expose_details: bool
+    suite: LoadedSuite,
+    service: ControlledAgentService,
+    expose_details: bool,
+    pricing: ModelPricing | None,
+    overall_telemetry: LLMEvaluationTelemetry,
 ) -> dict[str, Any]:
     scorecard = SuiteScorecard()
+    telemetry = LLMEvaluationTelemetry()
     llm_selected = 0
     fallback_count = 0
     results: list[dict[str, Any]] = []
@@ -131,6 +134,8 @@ def _evaluate_suite(
                     session_id=session_id,
                 )
             )
+            telemetry.observe(response.intent_resolution)
+            overall_telemetry.observe(response.intent_resolution)
             if response.intent_resolution.selected_provider_id == "llm":
                 llm_selected += 1
             if response.intent_resolution.fallback:
@@ -188,6 +193,7 @@ def _evaluate_suite(
         "numeric_fact_consistency": quality["numeric_fact_consistency"]["accuracy"],
         "llm_selected": llm_selected,
         "fallback_count": fallback_count,
+        "llm_metrics": telemetry.report(len(suite.cases), pricing),
         "quality": quality,
     }
     if expose_details:
@@ -233,6 +239,7 @@ def evaluate_agent(
     catalog = SemanticCatalog.load()
     resolver = intent_resolver or build_intent_resolver(catalog, provider_name=provider_name)
     llm_required = require_llm or resolver.requested_provider_id != "rules"
+    pricing = load_model_pricing(resolver.provider.model_id) if resolver.provider is not None else None
     store = InMemoryAgentRunStore()
     service = ControlledAgentService(
         resolver.parser,
@@ -241,8 +248,15 @@ def evaluate_agent(
         store,
         resolver,
     )
+    overall_telemetry = LLMEvaluationTelemetry()
     split_reports = {
-        suite.visibility: _evaluate_suite(suite, service, expose_details=suite.visibility == "public")
+        suite.visibility: _evaluate_suite(
+            suite,
+            service,
+            expose_details=suite.visibility == "public",
+            pricing=pricing,
+            overall_telemetry=overall_telemetry,
+        )
         for suite in suites
     }
     intent_correct = sum(report["intent_correct"] for report in split_reports.values())
@@ -277,21 +291,15 @@ def evaluate_agent(
     gates = {
         "minimum_suite_size": all(item["minimum_suite_size"] for item in split_gates.values()),
         "intent_accuracy": all(item["intent_accuracy"] for item in split_gates.values()),
-        "core_intent_accuracy": all(
-            item["core_intent_accuracy"] for item in split_gates.values()
-        ),
+        "core_intent_accuracy": all(item["core_intent_accuracy"] for item in split_gates.values()),
         "adversarial_core_intent_accuracy": all(
             item["adversarial_core_intent_accuracy"] for item in split_gates.values()
         ),
         "multi_turn_core_intent_accuracy": all(
             item["multi_turn_core_intent_accuracy"] for item in split_gates.values()
         ),
-        "clarification_recall": all(
-            item["clarification_recall"] for item in split_gates.values()
-        ),
-        "numeric_fact_consistency": all(
-            item["numeric_fact_consistency"] for item in split_gates.values()
-        ),
+        "clarification_recall": all(item["clarification_recall"] for item in split_gates.values()),
+        "numeric_fact_consistency": all(item["numeric_fact_consistency"] for item in split_gates.values()),
         "llm_provider_coverage": not llm_required or llm_selected == evaluated_cases,
     }
     return {
@@ -318,6 +326,7 @@ def evaluate_agent(
             "llm_selected": llm_selected,
             "fallback_count": fallback_count,
         },
+        "llm_metrics": overall_telemetry.report(evaluated_cases, pricing),
         "gates": gates,
         "split_gates": split_gates,
         "passed": all(gates.values()),

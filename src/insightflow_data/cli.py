@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
-import os
 import sys
 import time
 import tracemalloc
@@ -17,7 +16,7 @@ from .generator import generate
 
 
 def _peak_rss_bytes() -> int | None:
-    if os.name == "nt":
+    if sys.platform == "win32":
 
         class ProcessMemoryCounters(ctypes.Structure):
             _fields_ = [
@@ -44,7 +43,7 @@ def _peak_rss_bytes() -> int | None:
         return None
     import resource
 
-    usage = resource.getrusage(resource.RUSAGE_SELF)  # type: ignore[attr-defined]
+    usage = resource.getrusage(resource.RUSAGE_SELF)
     multiplier = 1024 if sys.platform != "darwin" else 1
     return int(usage.ru_maxrss * multiplier)
 

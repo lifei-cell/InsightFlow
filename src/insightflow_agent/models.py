@@ -46,6 +46,10 @@ class IntentResolution(StrictModel):
     model_version: str = "1.0.0"
     attempts: int = Field(default=0, ge=0, le=10)
     duration_ms: float = Field(default=0, ge=0)
+    input_tokens: int = Field(default=0, ge=0)
+    cached_input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
     fallback: bool = False
     fallback_reason: str | None = Field(default=None, max_length=100)
 

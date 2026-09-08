@@ -9,6 +9,9 @@ from insightflow_agent.evaluation import (
     load_suite,
 )
 from insightflow_agent.evaluation_metrics import SuiteScorecard, suite_quality_passes
+from insightflow_agent.evaluation_telemetry import LLMEvaluationTelemetry
+from insightflow_agent.models import IntentResolution
+from insightflow_agent.pricing import load_model_pricing
 
 
 def test_public_suite_has_explicit_visibility_and_quality_sample():
@@ -93,3 +96,26 @@ cases:
 
     with pytest.raises(EvaluationSuiteError, match="duplicate questions"):
         evaluate_agent("postgresql://unused", public_cases=public, private_cases=private)
+
+
+def test_llm_telemetry_reports_latency_fallback_tokens_and_estimated_cost():
+    telemetry = LLMEvaluationTelemetry()
+    telemetry.observe(
+        IntentResolution(
+            selected_provider_id="llm",
+            duration_ms=100,
+            input_tokens=1_000_000,
+            cached_input_tokens=200_000,
+            output_tokens=100_000,
+            total_tokens=1_100_000,
+        )
+    )
+    telemetry.observe(IntentResolution(fallback=True, fallback_reason="provider_timeout"))
+
+    report = telemetry.report(2, load_model_pricing("gpt-5-mini"))
+
+    assert report["selected_calls"] == 1
+    assert report["fallback_rate"] == 0.5
+    assert report["latency_ms"] == {"mean": 100.0, "p95": 100, "max": 100}
+    assert report["tokens"]["total"] == 1_100_000
+    assert report["estimated_cost"]["amount"] == 0.405

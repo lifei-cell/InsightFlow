@@ -175,6 +175,10 @@ def test_agent_endpoint_returns_grounded_answer_and_clarification():
         "model_version": "1.1.0",
         "attempts": 0,
         "duration_ms": completed.json()["intent_resolution"]["duration_ms"],
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
         "fallback": False,
         "fallback_reason": None,
     }
@@ -199,9 +203,7 @@ def test_agent_run_context_and_feedback_endpoints():
     ).json()
 
     assert followup["context"]["inherited"] is True
-    runs = request(
-        app, "GET", f"/api/v1/agent/sessions/{first['session_id']}/runs"
-    )
+    runs = request(app, "GET", f"/api/v1/agent/sessions/{first['session_id']}/runs")
     assert runs.status_code == 200
     assert [run["turn_index"] for run in runs.json()["items"]] == [2, 1]
     assert runs.json()["next_cursor"] is None

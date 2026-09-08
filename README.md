@@ -117,7 +117,7 @@ insightflow-agent-eval `
   --output artifacts/agent-eval-report.json
 ```
 
-指定 `--provider openai` 时会自动要求全部案例由 LLM 命中；使用环境变量选择 Provider 时也可显式增加 `--require-llm`，禁止规则降级掩盖模型质量。
+指定 `--provider openai` 时会自动要求全部案例由 LLM 命中；使用环境变量选择 Provider 时也可显式增加 `--require-llm`，禁止规则降级掩盖模型质量。评测报告的 `llm_metrics` 同时记录公开/私有集合及总体的降级率、平均/P95/最大调用时延、Token 用量和估算成本。成本使用 [config/llm_pricing.yaml](config/llm_pricing.yaml) 中带日期及来源的价格快照，发布前应核对当前官方价格。
 
 百万级数据生成到 Git 忽略目录：
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Protocol
 
@@ -22,10 +22,19 @@ from .models import AnalysisIntent
 
 
 @dataclass(frozen=True)
+class IntentProviderUsage:
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+
+
+@dataclass(frozen=True)
 class IntentProviderResult:
     candidate: ResolvedIntentCandidate | ClarificationCandidate
     attempts: int
     duration_ms: float
+    usage: IntentProviderUsage = field(default_factory=IntentProviderUsage)
 
 
 class IntentProviderError(RuntimeError):
@@ -109,9 +118,10 @@ class OpenAIResponsesIntentProvider:
                 elif response.status_code >= 400:
                     raise IntentProviderError("provider_request_rejected", attempt)
                 else:
+                    response_payload = response.json()
                     try:
                         candidate = IntentProviderOutput.model_validate_json(
-                            self._extract_output_text(response.json())
+                            self._extract_output_text(response_payload)
                         ).to_candidate()
                     except (AttributeError, KeyError, TypeError, ValueError):
                         last_code = "provider_invalid_output"
@@ -120,6 +130,7 @@ class OpenAIResponsesIntentProvider:
                             candidate=candidate,
                             attempts=attempt,
                             duration_ms=(time.perf_counter() - started) * 1000,
+                            usage=self._extract_usage(response_payload),
                         )
             if attempt < self._max_attempts:
                 self._sleeper(min(0.1 * (2 ** (attempt - 1)), 0.5))
@@ -166,3 +177,23 @@ class OpenAIResponsesIntentProvider:
                 if content.get("type") == "refusal":
                     raise ValueError("provider refusal")
         raise ValueError("provider output text is missing")
+
+    @staticmethod
+    def _extract_usage(payload: dict[str, Any]) -> IntentProviderUsage:
+        usage = payload.get("usage")
+        if not isinstance(usage, dict):
+            return IntentProviderUsage()
+        details = usage.get("input_tokens_details")
+        cached_tokens = details.get("cached_tokens", 0) if isinstance(details, dict) else 0
+
+        def token_count(value: Any) -> int:
+            return value if isinstance(value, int) and value >= 0 else 0
+
+        input_tokens = token_count(usage.get("input_tokens"))
+        output_tokens = token_count(usage.get("output_tokens"))
+        return IntentProviderUsage(
+            input_tokens=input_tokens,
+            cached_input_tokens=min(token_count(cached_tokens), input_tokens),
+            output_tokens=output_tokens,
+            total_tokens=token_count(usage.get("total_tokens")) or input_tokens + output_tokens,
+        )

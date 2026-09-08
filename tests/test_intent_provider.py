@@ -47,11 +47,15 @@ def _response(candidate: dict, status_code: int = 200) -> httpx.Response:
             "output": [
                 {
                     "type": "message",
-                    "content": [
-                        {"type": "output_text", "text": json.dumps(candidate)}
-                    ],
+                    "content": [{"type": "output_text", "text": json.dumps(candidate)}],
                 }
-            ]
+            ],
+            "usage": {
+                "input_tokens": 120,
+                "input_tokens_details": {"cached_tokens": 20},
+                "output_tokens": 30,
+                "total_tokens": 150,
+            },
         },
     )
 
@@ -170,6 +174,10 @@ def test_openai_provider_sends_only_strict_typed_intent_contract():
 
     assert isinstance(result.candidate, ResolvedIntentCandidate)
     assert result.attempts == 1
+    assert result.usage.input_tokens == 120
+    assert result.usage.cached_input_tokens == 20
+    assert result.usage.output_tokens == 30
+    assert result.usage.total_tokens == 150
     assert captured["store"] is False
     assert "tools" not in captured
     assert captured["text"]["format"]["type"] == "json_schema"
@@ -276,9 +284,7 @@ class InvalidMetricProvider:
     model_version = "1"
 
     def generate(self, question, as_of, context):
-        candidate = IntentProviderOutput.model_validate(
-            _candidate("invented_metric")
-        ).to_candidate()
+        candidate = IntentProviderOutput.model_validate(_candidate("invented_metric")).to_candidate()
         return IntentProviderResult(candidate=candidate, attempts=1, duration_ms=1.0)
 
 
@@ -342,22 +348,15 @@ def test_sensitive_values_are_masked_before_llm_provider_invocation():
         NaturalLanguageIntentParser(catalog), provider, requested_provider_id="fake"
     )
 
-    resolver.resolve(
-        AgentRequest(question="2026年8月GMV，联系 owner@example.com，手机13800138000")
-    )
+    resolver.resolve(AgentRequest(question="2026年8月GMV，联系 owner@example.com，手机13800138000"))
 
-    assert provider.questions == [
-        "2026年8月GMV，联系 [REDACTED_EMAIL]，手机[REDACTED_PHONE]"
-    ]
+    assert provider.questions == ["2026年8月GMV，联系 [REDACTED_EMAIL]，手机[REDACTED_PHONE]"]
 
 
 @pytest.mark.parametrize(
     "mutation",
     [
-        lambda value: value.update(
-            kind="compare",
-            baseline={"start": "2026-08-15", "end": "2026-09-15"}
-        ),
+        lambda value: value.update(kind="compare", baseline={"start": "2026-08-15", "end": "2026-09-15"}),
         lambda value: value.update(
             filters=[
                 {"dimension": "region", "operator": "eq", "value": "华东"},

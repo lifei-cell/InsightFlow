@@ -89,6 +89,10 @@ class HybridIntentResolver:
                     model_version=self.provider.model_version,
                     attempts=provider_result.attempts,
                     duration_ms=provider_result.duration_ms,
+                    input_tokens=provider_result.usage.input_tokens,
+                    cached_input_tokens=provider_result.usage.cached_input_tokens,
+                    output_tokens=provider_result.usage.output_tokens,
+                    total_tokens=provider_result.usage.total_tokens,
                 ),
             )
         except IntentProviderError as exc:
