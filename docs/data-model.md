@@ -99,8 +99,10 @@ erDiagram
 
 | 表 | 粒度 | 用途 |
 |---|---|---|
-| agent.sessions | 每个会话一行 | 会话创建与最后更新时间 |
-| agent.analysis_runs | 每次自然语言分析一行 | 轮次、完整响应、证据及运行组件版本快照 |
-| agent.feedback | 每次用户反馈一行 | 正负反馈、备注和结构化纠正 |
+| agent.sessions | 每个租户、用户的会话一行 | 所有权、创建/更新时间及过期时间 |
+| agent.analysis_runs | 每次自然语言分析一行 | 所有权、轮次、脱敏响应、证据、版本快照及过期时间 |
+| agent.feedback | 每个幂等反馈一行 | 所有权、幂等键、载荷哈希、脱敏反馈及过期时间 |
+
+V003 使用复合外键把运行和反馈的 `tenant_id + user_id` 固定到所属会话/运行，并以唯一约束保证同一用户的反馈幂等键只写入一次。默认保留期为 180 天，可通过 `INSIGHTFLOW_AGENT_RETENTION_DAYS` 在 1～3650 天内配置；存储访问会自动清理过期数据。
 
 `order_items.product_cost` 是成交时历史成本快照，不使用当前商品标准成本回算历史毛利。完整字段类型、约束和索引以 `sql/migrations/` 中按版本排列的迁移为准。

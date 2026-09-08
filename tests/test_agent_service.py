@@ -179,10 +179,11 @@ def test_session_context_runs_feedback_and_versions_are_recorded():
     assert followup.versions.catalog_hash == service.parser.catalog.hash
     assert len(followup.versions.prompt_hash) == 64
     runs = service.store.list_runs(session_id)
-    assert [run.turn_index for run in runs] == [1, 2]
+    assert [run.turn_index for run in runs.items] == [2, 1]
 
     feedback = service.store.add_feedback(
         followup.analysis_id,
         FeedbackRequest(rating=1, comment="结果正确"),
+        "feedback:test:001",
     )
     assert feedback.analysis_id == followup.analysis_id

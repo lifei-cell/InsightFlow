@@ -5,6 +5,7 @@ import json
 import os
 from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 import psycopg
@@ -16,8 +17,14 @@ from insightflow_agent.intent_resolver import build_intent_resolver
 from insightflow_agent.models import AgentRequest, FeedbackRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_agent.planner import ControlledAnalysisPlanner
+from insightflow_agent.security import AuthPrincipal, CursorCodec, StaticBearerAuthenticator
 from insightflow_agent.service import ControlledAgentService
-from insightflow_agent.store import PostgresAgentRunStore
+from insightflow_agent.store import (
+    IdempotencyConflictError,
+    RunNotFoundError,
+    SessionAccessDeniedError,
+)
+from insightflow_agent.store_postgres import PostgresAgentRunStore
 from insightflow_query.api import create_app
 from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.evaluation import evaluate
@@ -76,7 +83,16 @@ def test_all_30_golden_cases_execute(query_service):
 
 def test_http_api_executes_against_postgres(query_service):
     async def send_request():
-        app = create_app(query_service.executor)
+        token = "postgres-test-token-with-32-characters"
+        principal = AuthPrincipal(
+            tenant_id=UUID("10000000-0000-0000-0000-000000000002"),
+            user_id=UUID("20000000-0000-0000-0000-000000000002"),
+        )
+        app = create_app(
+            query_service.executor,
+            authenticator=StaticBearerAuthenticator.from_plaintext({token: principal}),
+            cursor_codec=CursorCodec(b"postgres-cursor-secret-with-32-bytes"),
+        )
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             return await client.post(
@@ -87,6 +103,7 @@ def test_http_api_executes_against_postgres(query_service):
                     "current": {"start": "2026-08-01", "end": "2026-08-31"},
                     "baseline": {"start": "2026-07-01", "end": "2026-07-31"},
                 },
+                headers={"Authorization": f"Bearer {token}"},
             )
 
     response = asyncio.run(send_request())
@@ -221,5 +238,97 @@ def test_postgres_agent_run_context_and_feedback_roundtrip(query_service):
     feedback = store.add_feedback(
         followup.analysis_id,
         FeedbackRequest(rating=1, comment="数据库回放正确"),
+        f"feedback:postgres:{followup.analysis_id}",
     )
     assert feedback.analysis_id == followup.analysis_id
+
+
+def test_postgres_agent_store_enforces_ownership_idempotency_masking_and_retention(query_service):
+    catalog = SemanticCatalog.load()
+    store = PostgresAgentRunStore(os.environ["INSIGHTFLOW_TEST_DSN"])
+    agent = ControlledAgentService(
+        NaturalLanguageIntentParser(catalog),
+        ControlledAnalysisPlanner(catalog),
+        query_service,
+        store,
+    )
+    owner = AuthPrincipal(
+        tenant_id=UUID("30000000-0000-0000-0000-000000000001"),
+        user_id=UUID("40000000-0000-0000-0000-000000000001"),
+    )
+    foreign = AuthPrincipal(
+        tenant_id=UUID("30000000-0000-0000-0000-000000000002"),
+        user_id=UUID("40000000-0000-0000-0000-000000000002"),
+    )
+    email = "private@example.com"
+    response = agent.analyze(
+        AgentRequest(question=f"2026年8月GMV是多少，联系人 {email}"),
+        owner,
+    )
+
+    owned = store.get_run(response.analysis_id, owner)
+    assert owned is not None
+    assert owned.tenant_id == owner.tenant_id
+    assert email not in owned.question
+    assert store.get_run(response.analysis_id, foreign) is None
+    with pytest.raises(SessionAccessDeniedError):
+        store.assert_session_access(response.session_id, foreign)
+    with pytest.raises(SessionAccessDeniedError):
+        store.list_runs(response.session_id, principal=foreign)
+    with pytest.raises(RunNotFoundError):
+        store.add_feedback(
+            response.analysis_id,
+            FeedbackRequest(rating=1),
+            "feedback:foreign:db",
+            foreign,
+        )
+
+    feedback_request = FeedbackRequest(
+        rating=1,
+        comment=f"联系 {email}",
+        correction={"token": "sk-private-value-123456"},
+    )
+    first = store.add_feedback(
+        response.analysis_id,
+        feedback_request,
+        "feedback:idempotent:db",
+        owner,
+    )
+    replay = store.add_feedback(
+        response.analysis_id,
+        feedback_request,
+        "feedback:idempotent:db",
+        owner,
+    )
+    assert replay.feedback_id == first.feedback_id
+    assert email not in (first.comment or "")
+    assert first.correction == {"token": "[REDACTED]"}
+    with pytest.raises(IdempotencyConflictError):
+        store.add_feedback(
+            response.analysis_id,
+            FeedbackRequest(rating=-1),
+            "feedback:idempotent:db",
+            owner,
+        )
+
+    with psycopg.connect(os.environ["INSIGHTFLOW_TEST_DSN"]) as connection:
+        connection.execute(
+            "UPDATE agent.feedback SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' "
+            "WHERE analysis_id = %s",
+            (response.analysis_id,),
+        )
+        connection.execute(
+            "UPDATE agent.analysis_runs SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' "
+            "WHERE analysis_id = %s",
+            (response.analysis_id,),
+        )
+        connection.execute(
+            "UPDATE agent.sessions SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' "
+            "WHERE session_id = %s",
+            (response.session_id,),
+        )
+    purged = store.purge_expired()
+    assert purged.sessions >= 1
+    assert purged.runs >= 1
+    assert purged.feedback >= 1
+    assert store.get_run(response.analysis_id, owner) is None

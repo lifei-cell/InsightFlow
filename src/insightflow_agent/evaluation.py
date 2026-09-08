@@ -22,7 +22,7 @@ from .intent_resolver import HybridIntentResolver, build_intent_resolver
 from .models import AgentRequest, AgentResponse, NumericClaim
 from .planner import ControlledAnalysisPlanner
 from .service import ControlledAgentService
-from .store import InMemoryAgentRunStore
+from .store_memory import InMemoryAgentRunStore
 
 DEFAULT_PUBLIC_CASES = ROOT / "evals" / "public" / "agent_nl.yaml"
 

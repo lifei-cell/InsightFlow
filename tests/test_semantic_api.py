@@ -1,8 +1,10 @@
 import asyncio
 from decimal import Decimal
+from uuid import UUID
 
 import httpx
 
+from insightflow_agent.security import AuthPrincipal, CursorCodec, StaticBearerAuthenticator
 from insightflow_query.api import create_app
 from insightflow_query.errors import QueryExecutionError
 from insightflow_query.executor import ExecutionResult
@@ -30,17 +32,38 @@ class FakeExecutor:
         return True
 
 
-def request(app, method, path, **kwargs):
+TEST_TOKEN = "test-token-with-at-least-32-characters"
+TEST_PRINCIPAL = AuthPrincipal(
+    tenant_id=UUID("10000000-0000-0000-0000-000000000001"),
+    user_id=UUID("20000000-0000-0000-0000-000000000001"),
+)
+TEST_AUTHENTICATOR = StaticBearerAuthenticator.from_plaintext({TEST_TOKEN: TEST_PRINCIPAL})
+TEST_CURSOR_CODEC = CursorCodec(b"test-cursor-secret-with-32-bytes!!")
+
+
+def secure_app(executor=None):
+    return create_app(
+        executor,
+        authenticator=TEST_AUTHENTICATOR,
+        cursor_codec=TEST_CURSOR_CODEC,
+    )
+
+
+def request(app, method, path, authenticated=True, **kwargs):
     async def send():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = dict(kwargs.pop("headers", {}))
+            if authenticated:
+                headers["Authorization"] = f"Bearer {TEST_TOKEN}"
+            kwargs["headers"] = headers
             return await client.request(method, path, **kwargs)
 
     return asyncio.run(send())
 
 
 def test_metrics_and_health_endpoints():
-    app = create_app(FakeExecutor())
+    app = secure_app(FakeExecutor())
     health = request(app, "GET", "/health")
     assert health.status_code == 200
     assert health.json()["database"] == "ok"
@@ -50,7 +73,7 @@ def test_metrics_and_health_endpoints():
 
 
 def test_query_returns_data_context_and_evidence():
-    app = create_app(FakeExecutor())
+    app = secure_app(FakeExecutor())
     response = request(
         app,
         "POST",
@@ -71,7 +94,7 @@ def test_query_returns_data_context_and_evidence():
 
 
 def test_compare_and_drill_down_endpoints():
-    app = create_app(FakeExecutor())
+    app = secure_app(FakeExecutor())
     common = {
         "metric": "gross_profit",
         "current": {"start": "2026-08-01", "end": "2026-08-31"},
@@ -85,7 +108,7 @@ def test_compare_and_drill_down_endpoints():
 
 
 def test_semantic_errors_and_unconfigured_database_are_explicit(monkeypatch):
-    app = create_app(FakeExecutor())
+    app = secure_app(FakeExecutor())
     invalid = request(
         app,
         "POST",
@@ -95,7 +118,7 @@ def test_semantic_errors_and_unconfigured_database_are_explicit(monkeypatch):
     assert invalid.status_code == 400
 
     monkeypatch.delenv("INSIGHTFLOW_DATABASE_DSN", raising=False)
-    unconfigured = create_app()
+    unconfigured = secure_app()
     response = request(
         unconfigured,
         "POST",
@@ -114,7 +137,7 @@ def test_database_errors_return_bad_gateway():
         def health(self):
             return False
 
-    app = create_app(FailingExecutor())
+    app = secure_app(FailingExecutor())
     response = request(
         app,
         "POST",
@@ -128,7 +151,7 @@ def test_database_errors_return_bad_gateway():
 
 
 def test_agent_endpoint_returns_grounded_answer_and_clarification():
-    app = create_app(FakeExecutor())
+    app = secure_app(FakeExecutor())
     completed = request(
         app,
         "POST",
@@ -161,7 +184,7 @@ def test_agent_endpoint_returns_grounded_answer_and_clarification():
 
 
 def test_agent_run_context_and_feedback_endpoints():
-    app = create_app(FakeExecutor())
+    app = secure_app(FakeExecutor())
     first = request(
         app,
         "POST",
@@ -180,7 +203,8 @@ def test_agent_run_context_and_feedback_endpoints():
         app, "GET", f"/api/v1/agent/sessions/{first['session_id']}/runs"
     )
     assert runs.status_code == 200
-    assert [run["turn_index"] for run in runs.json()] == [1, 2]
+    assert [run["turn_index"] for run in runs.json()["items"]] == [2, 1]
+    assert runs.json()["next_cursor"] is None
     stored = request(app, "GET", f"/api/v1/agent/runs/{followup['analysis_id']}")
     assert stored.json()["response"]["versions"]["model_id"] == "deterministic-rules-engine"
     feedback = request(
@@ -188,6 +212,7 @@ def test_agent_run_context_and_feedback_endpoints():
         "POST",
         f"/api/v1/agent/runs/{followup['analysis_id']}/feedback",
         json={"rating": 1, "comment": "准确"},
+        headers={"Idempotency-Key": "feedback:api:001"},
     )
     assert feedback.status_code == 200
     assert feedback.json()["analysis_id"] == followup["analysis_id"]
@@ -200,7 +225,7 @@ def test_agent_endpoint_translates_query_execution_errors():
             raise QueryExecutionError("agent database timeout")
 
     response = request(
-        create_app(FailingExecutor()),
+        secure_app(FailingExecutor()),
         "POST",
         "/api/v1/agent/analyze",
         json={"question": "2026年8月毛利是多少"},

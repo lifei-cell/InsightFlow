@@ -30,6 +30,7 @@ from .models import (
     IntentResolution,
 )
 from .parser import NaturalLanguageIntentParser
+from .privacy import mask_text
 
 RULE_MODEL_ID = "deterministic-rules-engine"
 RULE_MODEL_VERSION = "1.1.0"
@@ -67,6 +68,7 @@ class HybridIntentResolver:
         context: AnalysisIntent | None = None,
     ) -> ResolvedIntent:
         started = time.perf_counter()
+        request = request.model_copy(update={"question": mask_text(request.question)})
         if self.provider is None:
             return self._rules(
                 request,

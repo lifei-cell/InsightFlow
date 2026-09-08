@@ -6,24 +6,41 @@ from typing import Any, Literal
 from uuid import UUID
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 
 from insightflow_agent.intent_resolver import HybridIntentResolver, build_intent_resolver
 from insightflow_agent.models import (
     AgentRequest,
     AgentResponse,
+    AnalysisRunPage,
     AnalysisRunRecord,
     FeedbackRecord,
     FeedbackRequest,
 )
 from insightflow_agent.planner import ControlledAnalysisPlanner
+from insightflow_agent.privacy import sanitize_agent_response
+from insightflow_agent.security import (
+    AuthenticationConfigurationError,
+    AuthenticationError,
+    AuthPrincipal,
+    BearerAuthenticator,
+    CursorCodec,
+    CursorError,
+    CursorPosition,
+    StaticBearerAuthenticator,
+)
 from insightflow_agent.service import ControlledAgentService
 from insightflow_agent.store import (
     AgentRunStore,
-    InMemoryAgentRunStore,
-    PostgresAgentRunStore,
+    IdempotencyConflictError,
+    InvalidIdempotencyKeyError,
+    RetentionPolicy,
     RunNotFoundError,
+    SessionAccessDeniedError,
+    validate_idempotency_key,
 )
+from insightflow_agent.store_memory import InMemoryAgentRunStore
+from insightflow_agent.store_postgres import PostgresAgentRunStore
 
 from .catalog import SemanticCatalog
 from .errors import QueryExecutionError, SemanticQueryError
@@ -36,6 +53,8 @@ def create_app(
     executor: QueryExecutor | None = None,
     agent_store: AgentRunStore | None = None,
     intent_resolver: HybridIntentResolver | None = None,
+    authenticator: BearerAuthenticator | None = None,
+    cursor_codec: CursorCodec | None = None,
 ) -> FastAPI:
     catalog = SemanticCatalog.load()
     configured_resolver = intent_resolver or build_intent_resolver(catalog)
@@ -47,17 +66,37 @@ def create_app(
 
     app = FastAPI(
         title="InsightFlow Semantic Query Engine",
-        version="0.4.1",
+        version="0.5.0",
         description="Controlled natural-language agent and allowlisted semantic analytics API.",
     )
     app.state.catalog = catalog
     app.state.executor = configured_executor
+    retention = RetentionPolicy(int(os.getenv("INSIGHTFLOW_AGENT_RETENTION_DAYS", "180")))
     app.state.agent_store = agent_store or (
-        PostgresAgentRunStore(configured_executor.dsn)
+        PostgresAgentRunStore(configured_executor.dsn, retention)
         if isinstance(configured_executor, PostgresExecutor)
-        else InMemoryAgentRunStore()
+        else InMemoryAgentRunStore(retention)
     )
     app.state.intent_resolver = configured_resolver
+    app.state.authenticator = authenticator or StaticBearerAuthenticator.from_environment()
+    app.state.cursor_codec = cursor_codec or CursorCodec.from_environment()
+
+    def authenticate(authorization: str | None = Header(default=None)) -> AuthPrincipal:
+        token = None
+        if authorization is not None:
+            scheme, separator, credential = authorization.partition(" ")
+            if separator and scheme.lower() == "bearer":
+                token = credential
+        try:
+            return app.state.authenticator.authenticate(token)
+        except AuthenticationConfigurationError as exc:
+            raise HTTPException(status_code=503, detail="API authentication is not configured") from exc
+        except AuthenticationError as exc:
+            raise HTTPException(
+                status_code=401,
+                detail="invalid bearer credentials",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
 
     def service() -> SemanticQueryService:
         if app.state.executor is None:
@@ -98,49 +137,114 @@ def create_app(
         )
 
     @app.get("/api/v1/semantic/metrics")
-    def metrics() -> dict[str, Any]:
+    def metrics(_principal: AuthPrincipal = Depends(authenticate)) -> dict[str, Any]:  # noqa: B008
         return app.state.catalog.public_contract()
 
     @app.post("/api/v1/analytics/query", response_model=QueryResponse)
-    def query(request: AnalysisRequest) -> QueryResponse:
+    def query(
+        request: AnalysisRequest,
+        _principal: AuthPrincipal = Depends(authenticate),  # noqa: B008
+    ) -> QueryResponse:
         return execute(lambda query_service: query_service.query(request))
 
     @app.post("/api/v1/analytics/compare", response_model=QueryResponse)
-    def compare(request: CompareRequest) -> QueryResponse:
+    def compare(
+        request: CompareRequest,
+        _principal: AuthPrincipal = Depends(authenticate),  # noqa: B008
+    ) -> QueryResponse:
         return execute(lambda query_service: query_service.compare(request))
 
     @app.post("/api/v1/analytics/drill-down", response_model=QueryResponse)
-    def drill_down(request: DrillDownRequest) -> QueryResponse:
+    def drill_down(
+        request: DrillDownRequest,
+        _principal: AuthPrincipal = Depends(authenticate),  # noqa: B008
+    ) -> QueryResponse:
         return execute(lambda query_service: query_service.drill_down(request))
 
     @app.post("/api/v1/agent/analyze", response_model=AgentResponse)
-    def agent_analyze(request: AgentRequest) -> AgentResponse:
+    def agent_analyze(
+        request: AgentRequest,
+        principal: AuthPrincipal = Depends(authenticate),  # noqa: B008
+    ) -> AgentResponse:
         try:
-            return agent_service().analyze(request)
+            return sanitize_agent_response(agent_service().analyze(request, principal))
+        except SessionAccessDeniedError as exc:
+            raise HTTPException(status_code=404, detail="agent session not found") from exc
         except SemanticQueryError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except QueryExecutionError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @app.get("/api/v1/agent/runs/{analysis_id}", response_model=AnalysisRunRecord)
-    def get_agent_run(analysis_id: UUID) -> AnalysisRunRecord:
-        run = app.state.agent_store.get_run(str(analysis_id))
+    def get_agent_run(
+        analysis_id: UUID,
+        principal: AuthPrincipal = Depends(authenticate),  # noqa: B008
+    ) -> AnalysisRunRecord:
+        run = app.state.agent_store.get_run(str(analysis_id), principal)
         if run is None:
             raise HTTPException(status_code=404, detail="analysis run not found")
         return run
 
-    @app.get("/api/v1/agent/sessions/{session_id}/runs", response_model=list[AnalysisRunRecord])
-    def list_agent_runs(session_id: UUID, limit: int = 20) -> list[AnalysisRunRecord]:
+    @app.get("/api/v1/agent/sessions/{session_id}/runs", response_model=AnalysisRunPage)
+    def list_agent_runs(
+        session_id: UUID,
+        principal: AuthPrincipal = Depends(authenticate),  # noqa: B008
+        limit: int = 20,
+        cursor: str | None = None,
+    ) -> AnalysisRunPage:
         if not 1 <= limit <= 100:
             raise HTTPException(status_code=400, detail="limit must be between 1 and 100")
-        return app.state.agent_store.list_runs(session_id, limit)
+        try:
+            app.state.agent_store.assert_session_access(session_id, principal)
+            before_turn = (
+                app.state.cursor_codec.decode(cursor, principal, session_id).before_turn
+                if cursor is not None
+                else None
+            )
+            page = app.state.agent_store.list_runs(
+                session_id,
+                limit,
+                before_turn,
+                principal,
+            )
+        except CursorError as exc:
+            raise HTTPException(status_code=400, detail="invalid pagination cursor") from exc
+        except SessionAccessDeniedError as exc:
+            raise HTTPException(status_code=404, detail="agent session not found") from exc
+        next_cursor = None
+        if page.has_more and page.items:
+            next_cursor = app.state.cursor_codec.encode(
+                CursorPosition(
+                    session_id=session_id,
+                    tenant_id=principal.tenant_id,
+                    user_id=principal.user_id,
+                    before_turn=page.items[-1].turn_index,
+                )
+            )
+        return AnalysisRunPage(items=page.items, next_cursor=next_cursor)
 
     @app.post("/api/v1/agent/runs/{analysis_id}/feedback", response_model=FeedbackRecord)
-    def add_agent_feedback(analysis_id: UUID, request: FeedbackRequest) -> FeedbackRecord:
+    def add_agent_feedback(
+        analysis_id: UUID,
+        request: FeedbackRequest,
+        idempotency_key: str = Header(alias="Idempotency-Key"),
+        principal: AuthPrincipal = Depends(authenticate),  # noqa: B008
+    ) -> FeedbackRecord:
         try:
-            return app.state.agent_store.add_feedback(str(analysis_id), request)
+            validate_idempotency_key(idempotency_key)
+        except InvalidIdempotencyKeyError as exc:
+            raise HTTPException(status_code=400, detail="invalid idempotency key") from exc
+        try:
+            return app.state.agent_store.add_feedback(
+                str(analysis_id),
+                request,
+                idempotency_key,
+                principal,
+            )
         except RunNotFoundError as exc:
             raise HTTPException(status_code=404, detail="analysis run not found") from exc
+        except IdempotencyConflictError as exc:
+            raise HTTPException(status_code=409, detail="idempotency key payload conflict") from exc
 
     return app
 
@@ -149,4 +253,10 @@ app = create_app()
 
 
 def run() -> None:
-    uvicorn.run("insightflow_query.api:app", host="127.0.0.1", port=8000, reload=False)
+    uvicorn.run(
+        "insightflow_query.api:app",
+        host="127.0.0.1",
+        port=8000,
+        reload=False,
+        access_log=False,
+    )

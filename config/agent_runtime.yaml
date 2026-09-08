@@ -7,6 +7,6 @@ model:
   id: deterministic-rules-engine
   version: 1.1.0
 components:
-  parser: 1.3.0
+  parser: 1.4.0
   planner: 1.1.0
   answer: 1.1.0

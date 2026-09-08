@@ -26,8 +26,11 @@ from .models import (
 )
 from .parser import NaturalLanguageIntentParser
 from .planner import ControlledAnalysisPlanner
+from .privacy import mask_text
 from .runtime import load_runtime_versions
-from .store import AgentRunStore, InMemoryAgentRunStore
+from .security import INTERNAL_PRINCIPAL, AuthPrincipal
+from .store import AgentRunStore
+from .store_memory import InMemoryAgentRunStore
 
 
 class SemanticQueryPort(Protocol):
@@ -55,15 +58,22 @@ class ControlledAgentService:
         self.intent_resolver = intent_resolver or HybridIntentResolver(parser)
         self.versions = load_runtime_versions(parser.catalog)
 
-    def analyze(self, request: AgentRequest) -> AgentResponse:
+    def analyze(
+        self,
+        request: AgentRequest,
+        principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+    ) -> AgentResponse:
         started = time.perf_counter()
         analysis_id = str(uuid.uuid4())
         session_id = request.session_id or uuid.uuid4()
-        previous = self.store.latest_completed(session_id)
+        safe_request = request.model_copy(update={"question": mask_text(request.question)})
+        if request.session_id is not None:
+            self.store.assert_session_access(session_id, principal)
+        previous = self.store.latest_completed(session_id, principal)
         previous_intent = previous.response.intent if previous is not None else None
-        direct = self.intent_resolver.resolve(request)
+        direct = self.intent_resolver.resolve(safe_request)
         resolved = (
-            self.intent_resolver.resolve(request, previous_intent)
+            self.intent_resolver.resolve(safe_request, previous_intent)
             if previous_intent is not None and isinstance(direct.value, Clarification)
             else direct
         )
@@ -90,13 +100,13 @@ class ControlledAgentService:
                 session_id=session_id,
                 duration_ms=(time.perf_counter() - started) * 1000,
                 status="needs_clarification",
-                question=request.question,
+                question=safe_request.question,
                 clarification=parsed,
                 context=context,
                 intent_resolution=resolved.resolution,
                 versions=versions,
             )
-            self.store.record(response)
+            self.store.record(response, principal)
             return response
         plan = self.planner.create_plan(parsed)
         traces = self._execute(plan.steps)
@@ -107,7 +117,7 @@ class ControlledAgentService:
             session_id=session_id,
             duration_ms=(time.perf_counter() - started) * 1000,
             status="completed",
-            question=request.question,
+            question=safe_request.question,
             intent=parsed,
             plan=plan,
             answer=answer,
@@ -117,7 +127,7 @@ class ControlledAgentService:
             traces=traces,
             evidence=evidence,
         )
-        self.store.record(response)
+        self.store.record(response, principal)
         return response
 
     def _execute(self, steps: list[AnalysisStep]) -> list[ExecutedStep]:

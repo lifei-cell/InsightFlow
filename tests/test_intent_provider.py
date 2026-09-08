@@ -308,6 +308,16 @@ class StaticProvider:
         return IntentProviderResult(candidate=self.candidate, attempts=1, duration_ms=1.0)
 
 
+class RecordingProvider(StaticProvider):
+    def __init__(self, candidate):
+        super().__init__(candidate)
+        self.questions = []
+
+    def generate(self, question, as_of, context):
+        self.questions.append(question)
+        return super().generate(question, as_of, context)
+
+
 def test_valid_candidate_and_clarification_use_llm_path():
     catalog = SemanticCatalog.load()
     parser = NaturalLanguageIntentParser(catalog)
@@ -323,6 +333,22 @@ def test_valid_candidate_and_clarification_use_llm_path():
     ).resolve(AgentRequest(question="anything"))
     assert clarified.value.code == "time_missing"
     assert clarified.value.options
+
+
+def test_sensitive_values_are_masked_before_llm_provider_invocation():
+    catalog = SemanticCatalog.load()
+    provider = RecordingProvider(IntentProviderOutput.model_validate(_candidate()).to_candidate())
+    resolver = HybridIntentResolver(
+        NaturalLanguageIntentParser(catalog), provider, requested_provider_id="fake"
+    )
+
+    resolver.resolve(
+        AgentRequest(question="2026年8月GMV，联系 owner@example.com，手机13800138000")
+    )
+
+    assert provider.questions == [
+        "2026年8月GMV，联系 [REDACTED_EMAIL]，手机[REDACTED_PHONE]"
+    ]
 
 
 @pytest.mark.parametrize(

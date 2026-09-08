@@ -260,6 +260,8 @@ class AgentResponse(StrictModel):
 class AnalysisRunRecord(StrictModel):
     analysis_id: str
     session_id: UUID
+    tenant_id: UUID
+    user_id: UUID
     turn_index: int = Field(ge=1)
     question: str
     status: Literal["completed", "needs_clarification"]
@@ -267,6 +269,12 @@ class AnalysisRunRecord(StrictModel):
     response: AgentResponse
     versions: RuntimeVersions
     created_at: datetime
+    expires_at: datetime
+
+
+class AnalysisRunPage(StrictModel):
+    items: list[AnalysisRunRecord]
+    next_cursor: str | None = None
 
 
 class FeedbackRequest(StrictModel):
@@ -278,7 +286,11 @@ class FeedbackRequest(StrictModel):
 class FeedbackRecord(StrictModel):
     feedback_id: UUID
     analysis_id: str
+    tenant_id: UUID
+    user_id: UUID
+    idempotency_key: str
     rating: Literal[-1, 1]
     comment: str | None = None
     correction: dict[str, Any] | None = None
     created_at: datetime
+    expires_at: datetime

@@ -1,6 +1,6 @@
 # InsightFlow
 
-InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前版本完成 LLM 意图适配及规模化评测：公开/私有各 110 条，覆盖单轮、多轮、对抗、澄清和关键事实，同时保持全部查询由语义编译器执行。
+InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前版本完成安全会话治理：业务 API 强制鉴权，会话与运行绑定租户及用户，支持签名游标、脱敏、限期保留和幂等反馈，同时保持全部查询由语义编译器执行。
 
 ## 已交付
 
@@ -20,6 +20,10 @@ InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目
 - LLM 只能返回目录约束的类型化意图，不接收数据库连接、执行工具、查询轨迹或 SQL；输出不合规时自动降级到规则引擎。
 - OpenAI Responses Provider 使用严格 JSON Schema、短超时和有界重试；每次响应记录实际选用的 Provider、模型、尝试次数和降级原因。
 - 评测按查询、周期对比、根因分别统计，并对对抗、多轮场景建立独立 90% 门禁；澄清召回率单列，关键事实要求 100%。
+- 所有 `/api/v1` 接口强制 Bearer 鉴权；会话、运行和反馈均绑定不可由请求体伪造的租户及用户身份。
+- 跨租户、同租户跨用户访问统一按资源不存在拒绝；会话历史使用绑定身份的防篡改游标分页。
+- 问题和反馈在进入外部 LLM、响应及持久化前执行敏感字段脱敏；内置服务关闭访问日志，记录默认保留 180 天并自动清理。
+- 反馈要求 `Idempotency-Key`；相同载荷重放返回同一记录，不同载荷复用键返回冲突。
 
 ## 快速开始
 
@@ -45,6 +49,9 @@ insightflow-data migrate --dsn "postgresql://insightflow:insightflow@127.0.0.1:5
 
 ```powershell
 $env:INSIGHTFLOW_DATABASE_DSN="postgresql://insightflow:insightflow@127.0.0.1:54329/insightflow"
+$env:INSIGHTFLOW_AUTH_TOKENS='[{"token":"replace-with-at-least-16-characters","tenant_id":"10000000-0000-0000-0000-000000000001","user_id":"20000000-0000-0000-0000-000000000001"}]'
+$env:INSIGHTFLOW_CURSOR_SECRET="replace-with-at-least-32-characters"
+$env:INSIGHTFLOW_AGENT_RETENTION_DAYS="180"
 insightflow-api
 ```
 
@@ -56,7 +63,8 @@ $body = @{
   dimensions = @("region")
   time_range = @{ start = "2026-08-01"; end = "2026-08-31" }
 } | ConvertTo-Json -Depth 4
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/analytics/query" -ContentType "application/json" -Body $body
+$headers = @{ Authorization = "Bearer replace-with-at-least-16-characters" }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/analytics/query" -Headers $headers -ContentType "application/json" -Body $body
 ```
 
 自然语言分析：
@@ -66,6 +74,7 @@ $body = @{ question = "2026年8月毛利为什么下降" } | ConvertTo-Json
 Invoke-RestMethod `
   -Method Post `
   -Uri "http://127.0.0.1:8000/api/v1/agent/analyze" `
+  -Headers $headers `
   -ContentType "application/json" `
   -Body $body
 ```
@@ -89,8 +98,8 @@ insightflow-api
 
 ```text
 GET  /api/v1/agent/runs/{analysis_id}
-GET  /api/v1/agent/sessions/{session_id}/runs
-POST /api/v1/agent/runs/{analysis_id}/feedback
+GET  /api/v1/agent/sessions/{session_id}/runs?limit=20&cursor=...
+POST /api/v1/agent/runs/{analysis_id}/feedback  # 需要 Idempotency-Key
 ```
 
 运行 Golden Case 评测：
@@ -144,4 +153,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
+更多信息见 [v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
