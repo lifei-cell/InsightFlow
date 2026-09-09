@@ -1,4 +1,5 @@
 import asyncio
+import time
 from decimal import Decimal
 from uuid import UUID
 
@@ -189,6 +190,43 @@ def test_agent_endpoint_returns_grounded_answer_and_clarification():
     assert clarification.status_code == 200
     assert clarification.json()["status"] == "needs_clarification"
     assert clarification.json()["traces"] == []
+
+
+def test_async_agent_job_api_submits_tracks_and_protects_retry_state():
+    app = secure_app(FakeExecutor())
+    try:
+        accepted = request(
+            app,
+            "POST",
+            "/api/v1/agent/jobs",
+            json={
+                "question": "2026年8月毛利为什么下降",
+                "budget": {"max_steps": 8, "timeout_seconds": 30},
+            },
+        )
+        assert accepted.status_code == 202
+        job_id = accepted.json()["job_id"]
+
+        deadline = time.monotonic() + 3
+        body = accepted.json()
+        while time.monotonic() < deadline and body["status"] != "completed":
+            progress = request(app, "GET", f"/api/v1/agent/jobs/{job_id}")
+            assert progress.status_code == 200
+            body = progress.json()
+            time.sleep(0.01)
+
+        assert body["status"] == "completed"
+        assert body["progress"] == {
+            "total_steps": 6,
+            "finished_steps": 6,
+            "active_step_id": None,
+            "percent": 100.0,
+        }
+        assert body["analysis_id"]
+        retry = request(app, "POST", f"/api/v1/agent/jobs/{job_id}/retry")
+        assert retry.status_code == 409
+    finally:
+        app.state.job_manager.shutdown()
 
 
 def test_agent_run_context_and_feedback_endpoints():

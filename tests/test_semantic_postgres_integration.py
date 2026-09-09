@@ -5,6 +5,7 @@ import json
 import os
 from decimal import Decimal
 from pathlib import Path
+from threading import Event
 from uuid import UUID
 
 import httpx
@@ -109,6 +110,142 @@ def test_http_api_executes_against_postgres(query_service):
     response = asyncio.run(send_request())
     assert response.status_code == 200
     assert response.json()["data"][0]["region"] == "华东"
+
+
+def test_async_analysis_job_persists_step_progress_in_postgres(query_service):
+    async def run_job():
+        token = "postgres-job-token-with-32-characters"
+        principal = AuthPrincipal(
+            tenant_id=UUID("10000000-0000-0000-0000-000000000012"),
+            user_id=UUID("20000000-0000-0000-0000-000000000012"),
+        )
+        app = create_app(
+            query_service.executor,
+            authenticator=StaticBearerAuthenticator.from_plaintext({token: principal}),
+            cursor_codec=CursorCodec(b"postgres-job-cursor-secret-32-bytes"),
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        transport = httpx.ASGITransport(app=app)
+        try:
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                accepted = await client.post(
+                    "/api/v1/agent/jobs",
+                    headers=headers,
+                    json={
+                        "question": "2026年8月毛利为什么下降",
+                        "budget": {"max_steps": 8, "timeout_seconds": 30},
+                    },
+                )
+                assert accepted.status_code == 202
+                job_id = accepted.json()["job_id"]
+                body = accepted.json()
+                for _ in range(100):
+                    if body["status"] == "completed":
+                        break
+                    await asyncio.sleep(0.05)
+                    response = await client.get(
+                        f"/api/v1/agent/jobs/{job_id}", headers=headers
+                    )
+                    assert response.status_code == 200
+                    body = response.json()
+                return job_id, body
+        finally:
+            app.state.job_manager.shutdown()
+
+    job_id, body = asyncio.run(run_job())
+
+    assert body["status"] == "completed"
+    assert body["progress"]["total_steps"] == 6
+    assert body["progress"]["finished_steps"] == 6
+    assert all(step["status"] == "completed" for step in body["steps"])
+    with psycopg.connect(os.environ["INSIGHTFLOW_TEST_DSN"]) as connection:
+        stored = connection.execute(
+            "SELECT status, jsonb_array_length(steps_json), analysis_id "
+            "FROM agent.analysis_jobs WHERE job_id = %s",
+            (UUID(job_id),),
+        ).fetchone()
+    assert stored is not None
+    assert stored[0:2] == ("completed", 6)
+    assert str(stored[2]) == body["analysis_id"]
+
+
+def test_postgres_async_job_cancel_and_retry(query_service):
+    class BlockingExecutor(PostgresExecutor):
+        def __init__(self, dsn):
+            super().__init__(dsn)
+            self.started = Event()
+            self.release = Event()
+            self.block = True
+
+        def execute(self, plan):
+            self.started.set()
+            if self.block:
+                self.release.wait(timeout=3)
+            return super().execute(plan)
+
+    async def run_flow():
+        token = "postgres-cancel-token-with-32-characters"
+        principal = AuthPrincipal(
+            tenant_id=UUID("10000000-0000-0000-0000-000000000013"),
+            user_id=UUID("20000000-0000-0000-0000-000000000013"),
+        )
+        executor = BlockingExecutor(os.environ["INSIGHTFLOW_TEST_DSN"])
+        app = create_app(
+            executor,
+            authenticator=StaticBearerAuthenticator.from_plaintext({token: principal}),
+            cursor_codec=CursorCodec(b"postgres-cancel-cursor-secret-32b"),
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        transport = httpx.ASGITransport(app=app)
+        try:
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                accepted = await client.post(
+                    "/api/v1/agent/jobs",
+                    headers=headers,
+                    json={"question": "2026年8月GMV是多少"},
+                )
+                job_id = accepted.json()["job_id"]
+                assert await asyncio.to_thread(executor.started.wait, 2)
+                cancelling = await client.post(
+                    f"/api/v1/agent/jobs/{job_id}/cancel", headers=headers
+                )
+                assert cancelling.status_code == 202
+                executor.release.set()
+                cancelled = cancelling.json()
+                for _ in range(100):
+                    if cancelled["status"] == "cancelled":
+                        break
+                    await asyncio.sleep(0.02)
+                    cancelled = (
+                        await client.get(f"/api/v1/agent/jobs/{job_id}", headers=headers)
+                    ).json()
+
+                executor.block = False
+                retried = await client.post(
+                    f"/api/v1/agent/jobs/{job_id}/retry", headers=headers
+                )
+                retry_body = retried.json()
+                for _ in range(100):
+                    if retry_body["status"] == "completed":
+                        break
+                    await asyncio.sleep(0.02)
+                    retry_body = (
+                        await client.get(
+                            f"/api/v1/agent/jobs/{retry_body['job_id']}", headers=headers
+                        )
+                    ).json()
+                return cancelled, retry_body
+        finally:
+            executor.release.set()
+            app.state.job_manager.shutdown()
+
+    cancelled, retried = asyncio.run(run_flow())
+
+    assert cancelled["status"] == "cancelled"
+    assert cancelled["error_code"] == "analysis_cancelled"
+    assert retried["status"] == "completed"
+    assert retried["retry_of_job_id"] == cancelled["job_id"]
+    assert retried["attempt"] == 2
 
 
 def test_readonly_role_is_provisioned():

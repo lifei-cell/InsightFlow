@@ -91,8 +91,15 @@ def test_all_business_endpoints_require_valid_bearer_authentication():
     missing = send(app, "GET", "/api/v1/semantic/metrics", token=None)
     invalid = send(app, "GET", "/api/v1/semantic/metrics", token="invalid-token-value")
     valid = send(app, "GET", "/api/v1/semantic/metrics")
+    missing_job = send(
+        app,
+        "POST",
+        "/api/v1/agent/jobs",
+        token=None,
+        json={"question": "2026年8月GMV是多少"},
+    )
 
-    assert missing.status_code == invalid.status_code == 401
+    assert missing.status_code == invalid.status_code == missing_job.status_code == 401
     assert missing.headers["www-authenticate"] == "Bearer"
     assert valid.status_code == 200
 
@@ -157,6 +164,41 @@ def test_cross_tenant_and_cross_user_access_are_indistinguishable_from_missing_r
             json={"rating": 1},
         )
         assert feedback.status_code == 404
+
+
+def test_analysis_jobs_enforce_owner_isolation_and_session_ownership():
+    app = security_app()
+    try:
+        session = analyze(app).json()["session_id"]
+        accepted = send(
+            app,
+            "POST",
+            "/api/v1/agent/jobs",
+            json={"question": "2026年8月GMV是多少", "session_id": session},
+        )
+        assert accepted.status_code == 202
+        job_id = accepted.json()["job_id"]
+
+        for token in (TOKEN_B, TOKEN_C):
+            assert send(app, "GET", f"/api/v1/agent/jobs/{job_id}", token).status_code == 404
+            assert (
+                send(app, "POST", f"/api/v1/agent/jobs/{job_id}/cancel", token).status_code
+                == 404
+            )
+            assert (
+                send(app, "POST", f"/api/v1/agent/jobs/{job_id}/retry", token).status_code
+                == 404
+            )
+            inherited = send(
+                app,
+                "POST",
+                "/api/v1/agent/jobs",
+                token,
+                json={"question": "那7月呢", "session_id": session},
+            )
+            assert inherited.status_code == 404
+    finally:
+        app.state.job_manager.shutdown()
 
 
 def test_run_history_uses_actor_bound_tamper_proof_cursor_pagination():

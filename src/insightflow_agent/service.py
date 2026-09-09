@@ -13,6 +13,7 @@ from insightflow_query.models import (
 )
 
 from .answer import GroundedAnswerBuilder
+from .execution import AnalysisExecutionControl
 from .intent_resolver import HybridIntentResolver
 from .models import (
     AgentRequest,
@@ -62,6 +63,7 @@ class ControlledAgentService:
         self,
         request: AgentRequest,
         principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+        execution_control: AnalysisExecutionControl | None = None,
     ) -> AgentResponse:
         started = time.perf_counter()
         analysis_id = str(uuid.uuid4())
@@ -77,6 +79,8 @@ class ControlledAgentService:
             if previous_intent is not None and isinstance(direct.value, Clarification)
             else direct
         )
+        if execution_control is not None:
+            execution_control.checkpoint()
         parsed = resolved.value
         inherited = isinstance(direct.value, Clarification) and not isinstance(parsed, Clarification)
         versions = self.versions.model_copy(
@@ -109,7 +113,9 @@ class ControlledAgentService:
             self.store.record(response, principal)
             return response
         plan = self.planner.create_plan(parsed)
-        traces = self._execute(plan.steps)
+        if execution_control is not None:
+            execution_control.register_plan(plan.steps)
+        traces = self._execute(plan.steps, execution_control)
         evidence = self._evidence(traces)
         answer = self.answer_builder.build(parsed, traces, evidence)
         response = AgentResponse(
@@ -130,55 +136,69 @@ class ControlledAgentService:
         self.store.record(response, principal)
         return response
 
-    def _execute(self, steps: list[AnalysisStep]) -> list[ExecutedStep]:
+    def _execute(
+        self,
+        steps: list[AnalysisStep],
+        execution_control: AnalysisExecutionControl | None = None,
+    ) -> list[ExecutedStep]:
         traces: list[ExecutedStep] = []
         traces_by_id: dict[str, ExecutedStep] = {}
         for step in steps:
-            if step.operation == "query":
-                query_request = AnalysisRequest(
-                    metrics=step.metrics,
-                    dimensions=step.dimensions,
-                    time_range=step.time_range,
-                    filters=step.filters,
-                    order_by=step.order_by,
-                    limit=step.limit,
-                )
-                response = self.query_service.query(query_request)
-                resolved_request = query_request.model_dump(mode="json")
-            elif step.operation == "compare":
-                resolved_filters = self._resolve_filters(
-                    step.filters, step.filter_bindings, traces_by_id
-                )
-                if resolved_filters is None:
-                    break
-                compare_request = CompareRequest(
-                    metric=step.metric,
-                    dimensions=step.dimensions,
-                    current=step.current,
-                    baseline=step.baseline,
-                    filters=resolved_filters,
-                    order_by=step.order_by,
-                    limit=step.limit,
-                )
-                response = self.query_service.compare(compare_request)
-                resolved_request = compare_request.model_dump(mode="json")
-            else:
-                resolved_filters = self._resolve_filters(
-                    step.filters, step.filter_bindings, traces_by_id
-                )
-                if resolved_filters is None:
-                    break
-                drill_request = DrillDownRequest(
-                    metric=step.metric,
-                    dimension=step.dimension,
-                    current=step.current,
-                    baseline=step.baseline,
-                    filters=resolved_filters,
-                    order_by=step.order_by,
-                    limit=step.limit,
-                )
-                response = self.query_service.drill_down(drill_request)
-                resolved_request = drill_request.model_dump(mode="json")
+            step_started = execution_control.before_step(step) if execution_control else None
+            try:
+                if step.operation == "query":
+                    query_request = AnalysisRequest(
+                        metrics=step.metrics,
+                        dimensions=step.dimensions,
+                        time_range=step.time_range,
+                        filters=step.filters,
+                        order_by=step.order_by,
+                        limit=step.limit,
+                    )
+                    response = self.query_service.query(query_request)
+                    resolved_request = query_request.model_dump(mode="json")
+                elif step.operation == "compare":
+                    resolved_filters = self._resolve_filters(
+                        step.filters, step.filter_bindings, traces_by_id
+                    )
+                    if resolved_filters is None:
+                        if execution_control is not None:
+                            execution_control.skip_step(step, "filter_binding_unavailable")
+                        break
+                    compare_request = CompareRequest(
+                        metric=step.metric,
+                        dimensions=step.dimensions,
+                        current=step.current,
+                        baseline=step.baseline,
+                        filters=resolved_filters,
+                        order_by=step.order_by,
+                        limit=step.limit,
+                    )
+                    response = self.query_service.compare(compare_request)
+                    resolved_request = compare_request.model_dump(mode="json")
+                else:
+                    resolved_filters = self._resolve_filters(
+                        step.filters, step.filter_bindings, traces_by_id
+                    )
+                    if resolved_filters is None:
+                        if execution_control is not None:
+                            execution_control.skip_step(step, "filter_binding_unavailable")
+                        break
+                    drill_request = DrillDownRequest(
+                        metric=step.metric,
+                        dimension=step.dimension,
+                        current=step.current,
+                        baseline=step.baseline,
+                        filters=resolved_filters,
+                        order_by=step.order_by,
+                        limit=step.limit,
+                    )
+                    response = self.query_service.drill_down(drill_request)
+                    resolved_request = drill_request.model_dump(mode="json")
+            except Exception:
+                if execution_control is not None and step_started is not None:
+                    execution_control.failed_step(step, step_started)
+                raise
             trace = ExecutedStep(
                 step_id=step.step_id,
                 operation=step.operation,
@@ -187,6 +207,8 @@ class ControlledAgentService:
             )
             traces.append(trace)
             traces_by_id[step.step_id] = trace
+            if execution_control is not None and step_started is not None:
+                execution_control.after_step(step, step_started)
         return traces
 
     @staticmethod

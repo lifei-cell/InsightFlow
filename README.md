@@ -15,6 +15,7 @@ InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目
 - SQL 版本迁移、Ruff、Mypy、80% 分支覆盖率门禁及 PostgreSQL CI 全链路验收。
 - 自然语言 Agent API；所有执行步骤只能调用语义查询服务，数值 Claim 必须绑定查询证据。
 - 自动根因链支持销售、营销和流量数据集，并使用前序结果构造受控下钻过滤器。
+- 异步分析任务支持进度查询、步骤级状态、协作取消、失败重试，以及步骤数和总时长预算。
 - Agent 会话、分析运行与反馈持久化；每次运行携带完整组件版本与证据快照。
 - 公开/私有自然语言评测集物理隔离，门禁要求意图准确率不低于 90%、关键数值事实一致率为 100%。
 - LLM 只能返回目录约束的类型化意图，不接收数据库连接、执行工具、查询轨迹或 SQL；输出不合规时自动降级到规则引擎。
@@ -80,6 +81,26 @@ Invoke-RestMethod `
 ```
 
 回答包含类型化 `intent`、完整 `plan`、实际执行 `traces`、查询 `evidence` 和逐项 `claims`。若指标或时间不明确，接口返回 `needs_clarification`，且不会执行查询。
+
+根因分析等长任务使用异步接口，提交后立即返回 `202 Accepted`：
+
+```powershell
+$job = Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://127.0.0.1:8000/api/v1/agent/jobs" `
+  -Headers $headers `
+  -ContentType "application/json" `
+  -Body (@{
+    question = "2026年8月毛利为什么下降"
+    budget = @{ max_steps = 8; timeout_seconds = 120 }
+  } | ConvertTo-Json -Depth 4)
+
+Invoke-RestMethod -Headers $headers -Uri "http://127.0.0.1:8000/api/v1/agent/jobs/$($job.job_id)"
+Invoke-RestMethod -Method Post -Headers $headers -Uri "http://127.0.0.1:8000/api/v1/agent/jobs/$($job.job_id)/cancel"
+Invoke-RestMethod -Method Post -Headers $headers -Uri "http://127.0.0.1:8000/api/v1/agent/jobs/$($job.job_id)/retry"
+```
+
+任务进度包含全部计划步骤、当前活动步骤、完成比例、已用/剩余时间及最终 `analysis_id`。取消为协作式取消：当前只读 SQL 最多执行到语句超时，后续步骤不会启动。详细契约见 [异步分析任务](docs/asynchronous-analysis-jobs.md)。后台工作线程数由 `INSIGHTFLOW_AGENT_JOB_WORKERS` 配置，范围为 1～16，默认 2。
 
 默认使用规则引擎。启用 OpenAI 意图 Provider：
 
@@ -169,4 +190,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
+更多信息见 [异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。

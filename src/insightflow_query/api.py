@@ -9,6 +9,10 @@ import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
 
 from insightflow_agent.intent_resolver import HybridIntentResolver, build_intent_resolver
+from insightflow_agent.job_service import AnalysisJobManager
+from insightflow_agent.job_store import AnalysisJobStore
+from insightflow_agent.job_store_memory import InMemoryAnalysisJobStore
+from insightflow_agent.job_store_postgres import PostgresAnalysisJobStore
 from insightflow_agent.models import (
     AgentRequest,
     AgentResponse,
@@ -45,6 +49,7 @@ from insightflow_agent.store_postgres import PostgresAgentRunStore
 from .catalog import SemanticCatalog
 from .errors import QueryExecutionError, SemanticQueryError
 from .executor import PostgresExecutor, QueryExecutor
+from .job_api import register_analysis_job_routes
 from .models import (
     AnalysisRequest,
     CompareRequest,
@@ -59,6 +64,8 @@ from .service import SemanticQueryService
 def create_app(
     executor: QueryExecutor | None = None,
     agent_store: AgentRunStore | None = None,
+    job_store: AnalysisJobStore | None = None,
+    job_manager: AnalysisJobManager | None = None,
     intent_resolver: HybridIntentResolver | None = None,
     authenticator: BearerAuthenticator | None = None,
     cursor_codec: CursorCodec | None = None,
@@ -127,6 +134,22 @@ def create_app(
             app.state.agent_store,
             app.state.intent_resolver,
         )
+
+    app.state.job_store = job_store or (
+        PostgresAnalysisJobStore(configured_executor.dsn)
+        if isinstance(configured_executor, PostgresExecutor)
+        else InMemoryAnalysisJobStore()
+    )
+    owns_job_manager = job_manager is None
+    app.state.job_manager = job_manager or AnalysisJobManager(
+        agent_service,
+        app.state.job_store,
+        retention,
+        max_workers=int(os.getenv("INSIGHTFLOW_AGENT_JOB_WORKERS", "2")),
+    )
+    if owns_job_manager:
+        app.router.add_event_handler("shutdown", app.state.job_manager.shutdown)
+    register_analysis_job_routes(app, authenticate, service)
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:

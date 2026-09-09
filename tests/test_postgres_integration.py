@@ -24,4 +24,5 @@ def test_postgres_load_and_all_analysis_queries(artifact_dir, ci_profile, ci_bun
         (1, "initial schema"),
         (2, "agent sessions runs feedback"),
         (3, "secure agent sessions"),
+        (4, "asynchronous analysis jobs"),
     ]
