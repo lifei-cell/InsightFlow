@@ -45,6 +45,10 @@ from insightflow_agent.store import (
 )
 from insightflow_agent.store_memory import InMemoryAgentRunStore
 from insightflow_agent.store_postgres import PostgresAgentRunStore
+from insightflow_agent.workspace_service import AnalysisWorkspaceService
+from insightflow_agent.workspace_store import WorkspaceStore
+from insightflow_agent.workspace_store_memory import InMemoryWorkspaceStore
+from insightflow_agent.workspace_store_postgres import PostgresWorkspaceStore
 
 from .catalog import SemanticCatalog
 from .errors import QueryExecutionError, SemanticQueryError
@@ -59,6 +63,7 @@ from .models import (
     QueryResponse,
 )
 from .service import SemanticQueryService
+from .workspace_api import register_workspace_routes
 
 
 def create_app(
@@ -66,6 +71,7 @@ def create_app(
     agent_store: AgentRunStore | None = None,
     job_store: AnalysisJobStore | None = None,
     job_manager: AnalysisJobManager | None = None,
+    workspace_store: WorkspaceStore | None = None,
     intent_resolver: IntentResolver | None = None,
     authenticator: BearerAuthenticator | None = None,
     cursor_codec: CursorCodec | None = None,
@@ -94,6 +100,11 @@ def create_app(
     app.state.intent_resolver = configured_resolver
     app.state.authenticator = authenticator or StaticBearerAuthenticator.from_environment()
     app.state.cursor_codec = cursor_codec or CursorCodec.from_environment()
+    app.state.workspace_store = workspace_store or (
+        PostgresWorkspaceStore(configured_executor.dsn)
+        if isinstance(configured_executor, PostgresExecutor)
+        else InMemoryWorkspaceStore()
+    )
 
     def authenticate(authorization: str | None = Header(default=None)) -> AuthPrincipal:
         token = None
@@ -150,6 +161,21 @@ def create_app(
     if owns_job_manager:
         app.router.add_event_handler("shutdown", app.state.job_manager.shutdown)
     register_analysis_job_routes(app, authenticate, service)
+
+    def analysis_workspace() -> AnalysisWorkspaceService:
+        query_service = (
+            SemanticQueryService(app.state.catalog, app.state.executor)
+            if app.state.executor is not None
+            else None
+        )
+        return AnalysisWorkspaceService(
+            app.state.catalog,
+            app.state.agent_store,
+            app.state.workspace_store,
+            query_service,
+        )
+
+    register_workspace_routes(app, authenticate, analysis_workspace)
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:

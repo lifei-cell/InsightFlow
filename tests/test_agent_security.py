@@ -98,8 +98,19 @@ def test_all_business_endpoints_require_valid_bearer_authentication():
         token=None,
         json={"question": "2026年8月GMV是多少"},
     )
+    missing_history = send(app, "GET", "/api/v1/agent/runs", token=None)
+    missing_favorites = send(app, "GET", "/api/v1/agent/favorites", token=None)
+    missing_subscriptions = send(app, "GET", "/api/v1/anomaly-subscriptions", token=None)
 
-    assert missing.status_code == invalid.status_code == missing_job.status_code == 401
+    assert (
+        missing.status_code
+        == invalid.status_code
+        == missing_job.status_code
+        == missing_history.status_code
+        == missing_favorites.status_code
+        == missing_subscriptions.status_code
+        == 401
+    )
     assert missing.headers["www-authenticate"] == "Bearer"
     assert valid.status_code == 200
 

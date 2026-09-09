@@ -8,6 +8,7 @@ from .models import AgentResponse, AnalysisRunRecord, FeedbackRecord, FeedbackRe
 from .privacy import sanitize_agent_response, sanitize_feedback
 from .security import INTERNAL_PRINCIPAL, AuthPrincipal
 from .store import (
+    HistoryPageSlice,
     IdempotencyConflictError,
     PurgeResult,
     RetentionPolicy,
@@ -159,6 +160,32 @@ class InMemoryAgentRunStore:
             self._feedback[feedback_id] = feedback
             self._feedback_requests[lookup] = (request_hash, feedback_id)
             return feedback
+
+    def list_history(
+        self,
+        limit: int = 20,
+        before: tuple[datetime, str] | None = None,
+        principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+    ) -> HistoryPageSlice:
+        with self._lock:
+            self._purge_locked(datetime.now(UTC))
+            records = sorted(
+                (
+                    record
+                    for record in self._runs.values()
+                    if (record.tenant_id, record.user_id)
+                    == (principal.tenant_id, principal.user_id)
+                ),
+                key=lambda record: (record.created_at, record.analysis_id),
+                reverse=True,
+            )
+            if before is not None:
+                records = [
+                    record
+                    for record in records
+                    if (record.created_at, record.analysis_id) < before
+                ]
+            return HistoryPageSlice(items=records[:limit], has_more=len(records) > limit)
 
     def purge_expired(self, now: datetime | None = None) -> PurgeResult:
         with self._lock:

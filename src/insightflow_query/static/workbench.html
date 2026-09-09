@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>InsightFlow 分析工作台</title>
+  <link rel="stylesheet" href="/workbench-assets/workbench.css?v=2">
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">INSIGHTFLOW</p>
+      <h1>分析工作台</h1>
+      <p>从业务问题到可验证结论，在一个页面完成。</p>
+    </div>
+    <div class="auth-box">
+      <input id="token" type="password" placeholder="输入访问令牌" autocomplete="off">
+      <button id="connect" class="secondary">连接</button>
+      <span id="connection" class="status">未连接</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero card">
+      <div class="step">01 · 提问与追问</div>
+      <textarea id="question" placeholder="例如：2026 年 8 月 GMV 是多少？为什么比 7 月下降？"></textarea>
+      <div class="actions">
+        <button id="ask">开始分析</button>
+        <button id="follow" class="secondary" disabled>基于本次结论追问</button>
+      </div>
+      <div id="progress" class="progress hidden"><div></div></div>
+      <p id="message" class="message"></p>
+    </section>
+
+    <div class="grid">
+      <section class="card result-card">
+        <div class="step">02 · 结论</div>
+        <h2 id="result-title">等待分析</h2>
+        <p id="summary" class="summary">提交问题后，这里会展示有证据支持的结论。</p>
+        <ul id="findings"></ul>
+        <div id="result-actions" class="actions hidden">
+          <button id="favorite" class="secondary">收藏</button>
+          <button id="positive" class="secondary">准确</button>
+          <button id="negative" class="secondary">需改进</button>
+          <button id="share" class="secondary">创建分享</button>
+          <button id="export" class="secondary">导出 Markdown</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="step">03 · 验证</div>
+        <div id="versions" class="facts muted">证据和版本信息将在分析完成后显示。</div>
+        <ul id="evidence" class="evidence"></ul>
+      </section>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <div class="section-head"><div><div class="step">分析历史</div><h2>最近记录</h2></div><button id="refresh-history" class="ghost">刷新</button></div>
+        <div id="history" class="list muted">暂无记录</div>
+      </section>
+      <section class="card">
+        <div class="section-head"><div><div class="step">收藏</div><h2>重点结论</h2></div><button id="refresh-favorites" class="ghost">刷新</button></div>
+        <div id="favorites" class="list muted">暂无收藏</div>
+      </section>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <div class="step">指标解释</div>
+        <h2>统一业务口径</h2>
+        <select id="metric"></select>
+        <div id="metric-detail" class="metric-detail muted">连接后选择指标查看定义。</div>
+      </section>
+      <section class="card">
+        <div class="step">异常订阅</div>
+        <h2>关注指标变化</h2>
+        <div class="subscription-form">
+          <input id="sub-name" placeholder="订阅名称">
+          <input id="sub-threshold" type="number" min="0" max="1000" value="10" aria-label="变化阈值百分比">
+          <button id="create-sub">创建订阅</button>
+        </div>
+        <div id="subscriptions" class="list muted">暂无订阅</div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/workbench-assets/workbench.js?v=2" defer></script>
+</body>
+</html>

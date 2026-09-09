@@ -284,6 +284,42 @@ class AnalysisRunPage(StrictModel):
     next_cursor: str | None = None
 
 
+class AnalysisRunSummary(StrictModel):
+    analysis_id: str
+    session_id: UUID
+    turn_index: int
+    question: str
+    status: Literal["completed", "needs_clarification"]
+    answer_summary: str | None = None
+    model_id: str
+    model_version: str
+    evidence_count: int = Field(ge=0)
+    duration_ms: float = Field(ge=0)
+    created_at: datetime
+
+    @classmethod
+    def from_record(cls, record: AnalysisRunRecord) -> AnalysisRunSummary:
+        answer = record.response.answer
+        return cls(
+            analysis_id=record.analysis_id,
+            session_id=record.session_id,
+            turn_index=record.turn_index,
+            question=record.question,
+            status=record.status,
+            answer_summary=answer.summary if answer else None,
+            model_id=record.versions.model_id,
+            model_version=record.versions.model_version,
+            evidence_count=len(record.response.evidence),
+            duration_ms=record.duration_ms,
+            created_at=record.created_at,
+        )
+
+
+class AnalysisHistoryPage(StrictModel):
+    items: list[AnalysisRunSummary]
+    next_cursor: str | None = None
+
+
 class FeedbackRequest(StrictModel):
     rating: Literal[-1, 1]
     comment: str | None = Field(default=None, max_length=2000)

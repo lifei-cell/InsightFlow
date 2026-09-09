@@ -25,6 +25,8 @@ InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目
 - 跨租户、同租户跨用户访问统一按资源不存在拒绝；会话历史使用绑定身份的防篡改游标分页。
 - 问题和反馈在进入外部 LLM、响应及持久化前执行敏感字段脱敏；内置服务关闭访问日志，记录默认保留 180 天并自动清理。
 - 反馈要求 `Idempotency-Key`；相同载荷重放返回同一记录，不同载荷复用键返回冲突。
+- 轻量分析工作台串联异步提问、多轮追问、证据验证、反馈、收藏、导出和限时分享。
+- 跨会话分析历史、指标口径解释，以及可立即检查并在工作台自动检查到期项的异常订阅。
 
 ## 快速开始
 
@@ -57,6 +59,8 @@ insightflow-api
 ```
 
 API 文档启动后位于 `http://127.0.0.1:8000/docs`。示例查询：
+
+面向业务用户的轻量工作台位于 `http://127.0.0.1:8000/workbench`，访问令牌只保存在当前浏览器会话中。分享链接使用 URL Fragment 携带令牌，服务端页面请求和代理日志不会直接看到分享凭据。完整说明见 [分析工作台](docs/analysis-workbench.md)。
 
 ```powershell
 $body = @{
@@ -125,8 +129,13 @@ Provider 治理参数位于 [config/provider_governance.yaml](config/provider_go
 
 ```text
 GET  /api/v1/agent/runs/{analysis_id}
+GET  /api/v1/agent/runs?limit=20&cursor=...       # 跨会话历史
 GET  /api/v1/agent/sessions/{session_id}/runs?limit=20&cursor=...
 POST /api/v1/agent/runs/{analysis_id}/feedback  # 需要 Idempotency-Key
+PUT  /api/v1/agent/runs/{analysis_id}/favorite
+GET  /api/v1/agent/runs/{analysis_id}/export?format=markdown
+POST /api/v1/agent/runs/{analysis_id}/shares
+POST /api/v1/anomaly-subscriptions
 ```
 
 运行 Golden Case 评测：
@@ -200,4 +209,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [Agent 质量闭环](docs/agent-quality-loop.md)、[异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
+更多信息见 [分析工作台](docs/analysis-workbench.md)、[Agent 质量闭环](docs/agent-quality-loop.md)、[异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。

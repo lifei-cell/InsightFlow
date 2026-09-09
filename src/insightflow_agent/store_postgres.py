@@ -11,6 +11,7 @@ from .models import AgentResponse, AnalysisRunRecord, FeedbackRecord, FeedbackRe
 from .privacy import sanitize_agent_response, sanitize_feedback
 from .security import INTERNAL_PRINCIPAL, AuthPrincipal
 from .store import (
+    HistoryPageSlice,
     IdempotencyConflictError,
     PurgeResult,
     RetentionPolicy,
@@ -259,6 +260,34 @@ class PostgresAgentRunStore:
                 if row is None or str(row["request_hash"]).strip() != request_hash:
                     raise IdempotencyConflictError(idempotency_key)
         return self._to_feedback(row)
+
+    def list_history(
+        self,
+        limit: int = 20,
+        before: tuple[datetime, str] | None = None,
+        principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+    ) -> HistoryPageSlice:
+        self.purge_expired()
+        clause = ""
+        params: tuple[object, ...] = (principal.tenant_id, principal.user_id)
+        if before is not None:
+            clause = " AND (created_at, analysis_id) < (%s, %s)"
+            params += (before[0], UUID(before[1]))
+        params += (limit + 1,)
+        with psycopg.connect(self.dsn, row_factory=dict_row) as connection:
+            rows = connection.execute(
+                f"""
+                SELECT * FROM agent.analysis_runs
+                WHERE tenant_id = %s AND user_id = %s
+                  AND expires_at > CURRENT_TIMESTAMP{clause}
+                ORDER BY created_at DESC, analysis_id DESC LIMIT %s
+                """,  # noqa: S608 -- only a fixed internal clause is interpolated
+                params,
+            ).fetchall()
+        return HistoryPageSlice(
+            items=[self._to_record(row) for row in rows[:limit]],
+            has_more=len(rows) > limit,
+        )
 
     def purge_expired(self, now: datetime | None = None) -> PurgeResult:
         cutoff = now or datetime.now(UTC)

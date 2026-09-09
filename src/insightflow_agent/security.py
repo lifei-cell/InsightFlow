@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -93,6 +94,14 @@ class CursorPosition:
     before_turn: int
 
 
+@dataclass(frozen=True)
+class HistoryCursorPosition:
+    tenant_id: UUID
+    user_id: UUID
+    before_created_at: datetime
+    before_analysis_id: str
+
+
 class CursorCodec:
     def __init__(self, secret: bytes):
         if len(secret) < 32:
@@ -148,6 +157,51 @@ class CursorCodec:
             raise CursorError("invalid pagination cursor")
         return position
 
+    def encode_history(self, position: HistoryCursorPosition) -> str:
+        import base64
+
+        payload = json.dumps(
+            {
+                "a": position.before_analysis_id,
+                "t": position.before_created_at.isoformat(),
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+        signature = hmac.digest(
+            self._secret,
+            self._bound_history_payload(payload, position.tenant_id, position.user_id),
+            "sha256",
+        )
+        return base64.urlsafe_b64encode(payload + signature).rstrip(b"=").decode("ascii")
+
+    def decode_history(self, cursor: str, principal: AuthPrincipal) -> HistoryCursorPosition:
+        import base64
+
+        try:
+            padding = "=" * (-len(cursor) % 4)
+            packed = base64.b64decode(cursor + padding, altchars=b"-_", validate=True)
+            payload, signature = packed[:-32], packed[-32:]
+            expected = hmac.digest(
+                self._secret,
+                self._bound_history_payload(payload, principal.tenant_id, principal.user_id),
+                "sha256",
+            )
+            if len(payload) == 0 or not hmac.compare_digest(signature, expected):
+                raise CursorError("invalid pagination cursor")
+            data = json.loads(payload)
+            position = HistoryCursorPosition(
+                tenant_id=principal.tenant_id,
+                user_id=principal.user_id,
+                before_created_at=datetime.fromisoformat(str(data["t"])),
+                before_analysis_id=str(UUID(str(data["a"]))),
+            )
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise CursorError("invalid pagination cursor") from exc
+        if position.before_created_at.tzinfo is None:
+            raise CursorError("invalid pagination cursor")
+        return position
+
     @staticmethod
     def _bound_payload(payload: bytes, position: CursorPosition) -> bytes:
         return (
@@ -156,6 +210,10 @@ class CursorCodec:
             + position.tenant_id.bytes
             + position.user_id.bytes
         )
+
+    @staticmethod
+    def _bound_history_payload(payload: bytes, tenant_id: UUID, user_id: UUID) -> bytes:
+        return payload + b"history" + tenant_id.bytes + user_id.bytes
 
 
 def _token_digest(token: str) -> bytes:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from threading import Event
@@ -27,6 +28,9 @@ from insightflow_agent.store import (
     SessionAccessDeniedError,
 )
 from insightflow_agent.store_postgres import PostgresAgentRunStore
+from insightflow_agent.workspace_models import AnomalySubscriptionRequest, FavoriteRequest
+from insightflow_agent.workspace_service import AnalysisWorkspaceService
+from insightflow_agent.workspace_store_postgres import PostgresWorkspaceStore
 from insightflow_query.api import create_app
 from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.evaluation import evaluate
@@ -512,3 +516,41 @@ def test_negative_feedback_can_be_promoted_to_tenant_scoped_private_sample(query
     assert suite["visibility"] == "private"
     assert suite["source"]["selected"] >= 1
     assert suite["cases"][0]["question"] == "查询2026年8月GMV"
+
+
+def test_postgres_workspace_persists_favorites_shares_and_anomaly_events(query_service):
+    catalog = SemanticCatalog.load()
+    run_store = PostgresAgentRunStore(os.environ["INSIGHTFLOW_TEST_DSN"])
+    workspace_store = PostgresWorkspaceStore(os.environ["INSIGHTFLOW_TEST_DSN"])
+    service = AnalysisWorkspaceService(catalog, run_store, workspace_store, query_service)
+    agent = ControlledAgentService(
+        NaturalLanguageIntentParser(catalog),
+        ControlledAnalysisPlanner(catalog),
+        query_service,
+        run_store,
+    )
+    owner = AuthPrincipal(
+        tenant_id=UUID("30000000-0000-0000-0000-000000000021"),
+        user_id=UUID("40000000-0000-0000-0000-000000000021"),
+    )
+    response = agent.analyze(AgentRequest(question="查询2026年8月GMV"), owner)
+    run = run_store.get_run(response.analysis_id, owner)
+    assert run is not None
+
+    service.favorite(run, FavoriteRequest(note="数据库收藏"), owner)
+    share = service.create_share(run, 7, owner)
+    subscription = service.create_subscription(
+        AnomalySubscriptionRequest(
+            name="GMV 波动",
+            metric_id="gmv",
+            direction="absolute",
+            threshold_percent=0,
+        ),
+        owner,
+    )
+    checked = service.check_subscription(subscription, owner, date(2026, 8, 31))
+
+    assert service.favorites(owner)[0].run.analysis_id == response.analysis_id
+    assert service.resolve_share(share.token) is not None
+    assert checked.triggered is True
+    assert workspace_store.list_anomaly_events(owner)[0].event_id == checked.event_id

@@ -47,6 +47,12 @@ class RunPageSlice:
 
 
 @dataclass(frozen=True)
+class HistoryPageSlice:
+    items: list[AnalysisRunRecord]
+    has_more: bool
+
+
+@dataclass(frozen=True)
 class PurgeResult:
     sessions: int = 0
     runs: int = 0
@@ -77,6 +83,13 @@ class AgentRunStore(Protocol):
         before_turn: int | None = None,
         principal: AuthPrincipal = INTERNAL_PRINCIPAL,
     ) -> RunPageSlice: ...
+
+    def list_history(
+        self,
+        limit: int = 20,
+        before: tuple[datetime, str] | None = None,
+        principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+    ) -> HistoryPageSlice: ...
 
     def add_feedback(
         self,
