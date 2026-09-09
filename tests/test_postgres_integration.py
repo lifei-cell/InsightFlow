@@ -26,4 +26,5 @@ def test_postgres_load_and_all_analysis_queries(artifact_dir, ci_profile, ci_bun
         (3, "secure agent sessions"),
         (4, "asynchronous analysis jobs"),
         (5, "analysis workspace"),
+        (6, "analysis job leases"),
     ]

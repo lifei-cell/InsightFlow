@@ -81,6 +81,8 @@ class AnalysisJobRecord(StrictModel):
     completed_at: datetime | None = None
     updated_at: datetime
     expires_at: datetime
+    available_at: datetime
+    recovery_count: int = Field(default=0, ge=0)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

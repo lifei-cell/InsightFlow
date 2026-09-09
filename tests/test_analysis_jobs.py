@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from threading import Event
-from uuid import UUID
+from uuid import UUID, uuid4
+
+import pytest
 
 from insightflow_agent.job_models import AnalysisJobBudget
 from insightflow_agent.job_service import AnalysisJobManager
+from insightflow_agent.job_store import AnalysisJobLeaseLostError
 from insightflow_agent.job_store_memory import InMemoryAnalysisJobStore
 from insightflow_agent.models import AgentRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
@@ -38,6 +42,7 @@ class JobExecutor:
         self.block = False
         self.fail = False
         self.delay_seconds = 0.0
+        self.transient_failures = 0
 
     def execute(self, plan):
         self.calls += 1
@@ -48,6 +53,9 @@ class JobExecutor:
             time.sleep(self.delay_seconds)
         if self.fail:
             raise QueryExecutionError("controlled failure")
+        if self.transient_failures:
+            self.transient_failures -= 1
+            raise QueryExecutionError("PostgreSQL query failed: connection temporarily unavailable")
         values = {"region": "华东", "category": "美妆", "channel": "Douyin"}
         comparison = {
             "baseline_value": Decimal("120"),
@@ -66,7 +74,12 @@ class JobExecutor:
         return True
 
 
-def build_manager(executor: JobExecutor | None = None):
+def build_manager(
+    executor: JobExecutor | None = None,
+    *,
+    start_worker: bool = True,
+    retry_base_seconds: float = 0.01,
+):
     catalog = SemanticCatalog.load()
     query_executor = executor or JobExecutor()
     run_store = InMemoryAgentRunStore()
@@ -77,7 +90,14 @@ def build_manager(executor: JobExecutor | None = None):
         run_store,
     )
     job_store = InMemoryAnalysisJobStore()
-    manager = AnalysisJobManager(lambda: agent, job_store, RetentionPolicy(), max_workers=1)
+    manager = AnalysisJobManager(
+        lambda: agent,
+        job_store,
+        RetentionPolicy(),
+        max_workers=1,
+        start_worker=start_worker,
+        retry_base_seconds=retry_base_seconds,
+    )
     return manager, job_store, run_store, query_executor
 
 
@@ -231,3 +251,86 @@ def test_queued_job_can_be_cancelled_before_a_worker_claims_it():
     finally:
         executor.release.set()
         manager.shutdown()
+
+
+def test_expired_lease_is_recovered_and_stale_worker_is_fenced():
+    manager, store, _, _ = build_manager(start_worker=False)
+    try:
+        accepted = manager.submit(
+            AgentRequest(question="2026年8月GMV是多少"),
+            AnalysisJobBudget(),
+            PRINCIPAL,
+        )
+        claimed_at = datetime.now(UTC)
+        first_token = uuid4()
+        first = store.claim_next("worker-a", first_token, 5, claimed_at)
+
+        assert first is not None
+        assert store.claim_next("worker-b", uuid4(), 5, claimed_at + timedelta(seconds=4)) is None
+
+        second = store.claim_next("worker-b", uuid4(), 5, claimed_at + timedelta(seconds=6))
+
+        assert second is not None
+        assert second.job.job_id == accepted.job_id
+        assert second.job.recovery_count == 1
+        with pytest.raises(AnalysisJobLeaseLostError):
+            store.set_plan(accepted.job_id, PRINCIPAL, first_token, [])
+    finally:
+        manager.shutdown()
+
+
+def test_transient_query_failure_is_retried_with_backoff_and_same_job():
+    executor = JobExecutor()
+    executor.transient_failures = 1
+    manager, _, _, _ = build_manager(executor, retry_base_seconds=0)
+    try:
+        accepted = manager.submit(
+            AgentRequest(question="2026年8月GMV是多少"),
+            AnalysisJobBudget(),
+            PRINCIPAL,
+        )
+
+        completed = wait_for_status(manager, accepted.job_id, {"completed"})
+
+        assert completed.attempt == 2
+        assert executor.calls == 2
+        assert completed.analysis_id is not None
+    finally:
+        manager.shutdown()
+
+
+def test_job_result_persistence_is_idempotent_by_source_job():
+    manager, _, run_store, _ = build_manager()
+    try:
+        accepted = manager.submit(
+            AgentRequest(question="2026年8月GMV是多少"),
+            AnalysisJobBudget(),
+            PRINCIPAL,
+        )
+        completed = wait_for_status(manager, accepted.job_id, {"completed"})
+        assert completed.analysis_id is not None
+        stored = run_store.get_run(completed.analysis_id, PRINCIPAL)
+        assert stored is not None
+
+        replay = run_store.record(stored.response, PRINCIPAL, accepted.job_id)
+
+        assert replay.analysis_id == completed.analysis_id
+        assert len(run_store.list_runs(stored.session_id, principal=PRINCIPAL).items) == 1
+    finally:
+        manager.shutdown()
+
+
+def test_shutdown_without_embedded_worker_keeps_job_queued():
+    manager, store, _, _ = build_manager(start_worker=False)
+    accepted = manager.submit(
+        AgentRequest(question="2026年8月GMV是多少"),
+        AnalysisJobBudget(),
+        PRINCIPAL,
+    )
+
+    manager.shutdown()
+
+    queued = store.get_job(accepted.job_id, PRINCIPAL)
+    assert queued is not None
+    assert queued.status == "queued"
+    assert queued.cancel_requested is False

@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from threading import Event
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import psycopg
@@ -17,6 +18,9 @@ import yaml
 from insightflow_agent.evaluation import evaluate_agent
 from insightflow_agent.feedback_promotion import PostgresFeedbackSampleSource, build_feedback_suite
 from insightflow_agent.intent_resolver import build_intent_resolver
+from insightflow_agent.job_models import AnalysisJobBudget
+from insightflow_agent.job_service import AnalysisJobService
+from insightflow_agent.job_store_postgres import PostgresAnalysisJobStore
 from insightflow_agent.models import AgentRequest, FeedbackRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
 from insightflow_agent.planner import ControlledAnalysisPlanner
@@ -24,6 +28,7 @@ from insightflow_agent.security import AuthPrincipal, CursorCodec, StaticBearerA
 from insightflow_agent.service import ControlledAgentService
 from insightflow_agent.store import (
     IdempotencyConflictError,
+    RetentionPolicy,
     RunNotFoundError,
     SessionAccessDeniedError,
 )
@@ -128,6 +133,7 @@ def test_async_analysis_job_persists_step_progress_in_postgres(query_service):
             query_service.executor,
             authenticator=StaticBearerAuthenticator.from_plaintext({token: principal}),
             cursor_codec=CursorCodec(b"postgres-job-cursor-secret-32-bytes"),
+            embedded_job_worker=True,
         )
         headers = {"Authorization": f"Bearer {token}"}
         transport = httpx.ASGITransport(app=app)
@@ -165,13 +171,92 @@ def test_async_analysis_job_persists_step_progress_in_postgres(query_service):
     assert all(step["status"] == "completed" for step in body["steps"])
     with psycopg.connect(os.environ["INSIGHTFLOW_TEST_DSN"]) as connection:
         stored = connection.execute(
-            "SELECT status, jsonb_array_length(steps_json), analysis_id "
+            "SELECT status, jsonb_array_length(steps_json), analysis_id, recovery_count "
             "FROM agent.analysis_jobs WHERE job_id = %s",
             (UUID(job_id),),
         ).fetchone()
     assert stored is not None
     assert stored[0:2] == ("completed", 6)
     assert str(stored[2]) == body["analysis_id"]
+    assert stored[3] == 0
+    with psycopg.connect(os.environ["INSIGHTFLOW_TEST_DSN"]) as connection:
+        result_job = connection.execute(
+            "SELECT source_job_id FROM agent.analysis_runs WHERE analysis_id = %s",
+            (UUID(body["analysis_id"]),),
+        ).fetchone()
+    assert result_job == (UUID(job_id),)
+
+
+def test_postgres_job_claim_is_exclusive_across_workers():
+    dsn = os.environ["INSIGHTFLOW_TEST_DSN"]
+    principal = AuthPrincipal(
+        tenant_id=UUID("10000000-0000-0000-0000-000000000014"),
+        user_id=UUID("20000000-0000-0000-0000-000000000014"),
+    )
+    store_a = PostgresAnalysisJobStore(dsn)
+    store_b = PostgresAnalysisJobStore(dsn)
+    accepted = AnalysisJobService(store_a, RetentionPolicy()).submit(
+        AgentRequest(question="2026年8月GMV是多少"),
+        AnalysisJobBudget(),
+        principal,
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        claims = list(
+            executor.map(
+                lambda item: item[0].claim_next(item[1], uuid4(), 60),
+                [(store_a, "worker-a"), (store_b, "worker-b")],
+            )
+        )
+
+    claimed = [claim for claim in claims if claim is not None]
+    assert len(claimed) == 1
+    assert claimed[0].job.job_id == accepted.job_id
+    store_a.finish_job(
+        accepted.job_id,
+        principal,
+        claimed[0].lease_token,
+        "cancelled",
+        error_code="test_cleanup",
+    )
+
+
+def test_postgres_api_can_queue_for_an_external_worker(query_service):
+    async def enqueue():
+        token = "postgres-external-worker-token-32"
+        principal = AuthPrincipal(
+            tenant_id=UUID("10000000-0000-0000-0000-000000000015"),
+            user_id=UUID("20000000-0000-0000-0000-000000000015"),
+        )
+        app = create_app(
+            query_service.executor,
+            authenticator=StaticBearerAuthenticator.from_plaintext({token: principal}),
+            cursor_codec=CursorCodec(b"external-worker-cursor-secret-32b"),
+            embedded_job_worker=False,
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        try:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                accepted = await client.post(
+                    "/api/v1/agent/jobs",
+                    headers=headers,
+                    json={"question": "2026年8月GMV是多少"},
+                )
+                body = accepted.json()
+                assert accepted.status_code == 202
+                assert body["status"] == "queued"
+                fetched = await client.get(
+                    f"/api/v1/agent/jobs/{body['job_id']}", headers=headers
+                )
+                assert fetched.json()["status"] == "queued"
+                await client.post(
+                    f"/api/v1/agent/jobs/{body['job_id']}/cancel", headers=headers
+                )
+        finally:
+            app.state.job_manager.shutdown()
+
+    asyncio.run(enqueue())
 
 
 def test_postgres_async_job_cancel_and_retry(query_service):
@@ -199,6 +284,7 @@ def test_postgres_async_job_cancel_and_retry(query_service):
             executor,
             authenticator=StaticBearerAuthenticator.from_plaintext({token: principal}),
             cursor_codec=CursorCodec(b"postgres-cancel-cursor-secret-32b"),
+            embedded_job_worker=True,
         )
         headers = {"Authorization": f"Bearer {token}"}
         transport = httpx.ASGITransport(app=app)

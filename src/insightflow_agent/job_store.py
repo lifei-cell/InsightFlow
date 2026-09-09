@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
@@ -26,25 +27,56 @@ class AnalysisJobRetryNotAllowedError(RuntimeError):
     """Raised when retry is requested for a non-retryable job."""
 
 
+class AnalysisJobLeaseLostError(RuntimeError):
+    """Raised when a stale worker attempts to mutate a leased job."""
+
+
+@dataclass(frozen=True)
+class ClaimedAnalysisJob:
+    job: AnalysisJobRecord
+    lease_owner: str
+    lease_token: UUID
+    lease_expires_at: datetime
+
+
 class AnalysisJobStore(Protocol):
     def create_job(self, job: AnalysisJobRecord) -> AnalysisJobRecord: ...
 
     def get_job(self, job_id: UUID, principal: AuthPrincipal) -> AnalysisJobRecord | None: ...
 
-    def claim_job(self, job_id: UUID, principal: AuthPrincipal) -> AnalysisJobRecord | None: ...
+    def claim_next(
+        self,
+        worker_id: str,
+        lease_token: UUID,
+        lease_seconds: float,
+        now: datetime | None = None,
+    ) -> ClaimedAnalysisJob | None: ...
+
+    def renew_lease(
+        self,
+        job_id: UUID,
+        lease_token: UUID,
+        lease_seconds: float,
+        now: datetime | None = None,
+    ) -> bool: ...
 
     def request_cancel(self, job_id: UUID, principal: AuthPrincipal) -> AnalysisJobRecord: ...
 
     def cancellation_requested(self, job_id: UUID, principal: AuthPrincipal) -> bool: ...
 
     def set_plan(
-        self, job_id: UUID, principal: AuthPrincipal, steps: list[AnalysisStep]
+        self,
+        job_id: UUID,
+        principal: AuthPrincipal,
+        lease_token: UUID,
+        steps: list[AnalysisStep],
     ) -> None: ...
 
     def set_step_status(
         self,
         job_id: UUID,
         principal: AuthPrincipal,
+        lease_token: UUID,
         step_id: str,
         status: AnalysisJobStepStatus,
         *,
@@ -57,11 +89,23 @@ class AnalysisJobStore(Protocol):
         self,
         job_id: UUID,
         principal: AuthPrincipal,
+        lease_token: UUID,
         status: AnalysisJobStatus,
         *,
         analysis_id: str | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
+    ) -> AnalysisJobRecord: ...
+
+    def requeue_job(
+        self,
+        job_id: UUID,
+        principal: AuthPrincipal,
+        lease_token: UUID,
+        available_at: datetime,
+        *,
+        error_code: str,
+        error_message: str,
     ) -> AnalysisJobRecord: ...
 
     def purge_expired(self, now: datetime | None = None) -> int: ...

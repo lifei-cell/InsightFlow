@@ -277,6 +277,7 @@ class AnalysisRunRecord(StrictModel):
     versions: RuntimeVersions
     created_at: datetime
     expires_at: datetime
+    source_job_id: UUID | None = None
 
 
 class AnalysisRunPage(StrictModel):

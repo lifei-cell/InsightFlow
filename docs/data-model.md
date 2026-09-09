@@ -111,4 +111,6 @@ V003 使用复合外键把运行和反馈的 `tenant_id + user_id` 固定到所�
 
 V005 延续复合所有权外键：收藏与分享必须引用同一租户、同一用户的分析运行；分享只保存令牌 SHA-256，公开读取返回不含租户、用户及 SQL 轨迹的脱敏快照。异常订阅及检查同样通过复合外键绑定所有者。
 
+V006 为 `agent.analysis_jobs` 增加 `available_at`、Worker 租约、心跳和恢复计数。领取操作使用 `FOR UPDATE SKIP LOCKED`，后续写操作由随机 `lease_token` 栅栏保护；`agent.analysis_runs.source_job_id` 唯一约束保证任务恢复或重复消费不会生成多份分析结果。
+
 `order_items.product_cost` 是成交时历史成本快照，不使用当前商品标准成本回算历史毛利。完整字段类型、约束和索引以 `sql/migrations/` 中按版本排列的迁移为准。

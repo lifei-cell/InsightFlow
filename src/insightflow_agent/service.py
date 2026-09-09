@@ -64,6 +64,7 @@ class ControlledAgentService:
         request: AgentRequest,
         principal: AuthPrincipal = INTERNAL_PRINCIPAL,
         execution_control: AnalysisExecutionControl | None = None,
+        source_job_id: uuid.UUID | None = None,
     ) -> AgentResponse:
         started = time.perf_counter()
         analysis_id = str(uuid.uuid4())
@@ -112,8 +113,9 @@ class ControlledAgentService:
                 intent_resolution=resolved.resolution,
                 versions=versions,
             )
-            self.store.record(response, principal)
-            return response
+            if execution_control is not None:
+                execution_control.checkpoint()
+            return self.store.record(response, principal, source_job_id).response
         plan = self.planner.create_plan(parsed)
         if execution_control is not None:
             execution_control.register_plan(plan.steps)
@@ -135,8 +137,9 @@ class ControlledAgentService:
             traces=traces,
             evidence=evidence,
         )
-        self.store.record(response, principal)
-        return response
+        if execution_control is not None:
+            execution_control.checkpoint()
+        return self.store.record(response, principal, source_job_id).response
 
     def _execute(
         self,

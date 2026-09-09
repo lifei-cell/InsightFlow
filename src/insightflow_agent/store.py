@@ -65,7 +65,10 @@ class AgentRunStore(Protocol):
     ) -> None: ...
 
     def record(
-        self, response: AgentResponse, principal: AuthPrincipal = INTERNAL_PRINCIPAL
+        self,
+        response: AgentResponse,
+        principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+        source_job_id: UUID | None = None,
     ) -> AnalysisRunRecord: ...
 
     def latest_completed(

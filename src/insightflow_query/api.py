@@ -75,6 +75,7 @@ def create_app(
     intent_resolver: IntentResolver | None = None,
     authenticator: BearerAuthenticator | None = None,
     cursor_codec: CursorCodec | None = None,
+    embedded_job_worker: bool | None = None,
 ) -> FastAPI:
     catalog = SemanticCatalog.load()
     configured_resolver = intent_resolver or build_runtime_intent_resolver(catalog)
@@ -152,11 +153,19 @@ def create_app(
         else InMemoryAnalysisJobStore()
     )
     owns_job_manager = job_manager is None
+    if embedded_job_worker is None:
+        embedded_job_worker = _embedded_worker_enabled(configured_executor)
     app.state.job_manager = job_manager or AnalysisJobManager(
         agent_service,
         app.state.job_store,
         retention,
         max_workers=int(os.getenv("INSIGHTFLOW_AGENT_JOB_WORKERS", "2")),
+        start_worker=embedded_job_worker,
+        poll_seconds=float(os.getenv("INSIGHTFLOW_AGENT_JOB_POLL_SECONDS", "0.25")),
+        lease_seconds=float(os.getenv("INSIGHTFLOW_AGENT_JOB_LEASE_SECONDS", "60")),
+        heartbeat_seconds=float(os.getenv("INSIGHTFLOW_AGENT_JOB_HEARTBEAT_SECONDS", "10")),
+        max_attempts=int(os.getenv("INSIGHTFLOW_AGENT_JOB_MAX_ATTEMPTS", "3")),
+        retry_base_seconds=float(os.getenv("INSIGHTFLOW_AGENT_JOB_RETRY_BASE_SECONDS", "1")),
     )
     if owns_job_manager:
         app.router.add_event_handler("shutdown", app.state.job_manager.shutdown)
@@ -304,6 +313,13 @@ def create_app(
             raise HTTPException(status_code=409, detail="idempotency key payload conflict") from exc
 
     return app
+
+
+def _embedded_worker_enabled(executor: QueryExecutor | None) -> bool:
+    configured = os.getenv("INSIGHTFLOW_AGENT_EMBEDDED_WORKER")
+    if configured is not None:
+        return configured.strip().lower() in {"1", "true", "yes", "on"}
+    return not isinstance(executor, PostgresExecutor)
 
 
 def _provider_health(resolver: IntentResolver) -> ProviderHealthResponse:

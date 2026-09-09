@@ -104,7 +104,19 @@ Invoke-RestMethod -Method Post -Headers $headers -Uri "http://127.0.0.1:8000/api
 Invoke-RestMethod -Method Post -Headers $headers -Uri "http://127.0.0.1:8000/api/v1/agent/jobs/$($job.job_id)/retry"
 ```
 
-任务进度包含全部计划步骤、当前活动步骤、完成比例、已用/剩余时间及最终 `analysis_id`。取消为协作式取消：当前只读 SQL 最多执行到语句超时，后续步骤不会启动。详细契约见 [异步分析任务](docs/asynchronous-analysis-jobs.md)。后台工作线程数由 `INSIGHTFLOW_AGENT_JOB_WORKERS` 配置，范围为 1～16，默认 2。
+任务进度包含全部计划步骤、当前活动步骤、完成比例、已用/剩余时间及最终 `analysis_id`。取消为协作式取消：当前只读 SQL 最多执行到语句超时，后续步骤不会启动。
+
+PostgreSQL 模式下 API 默认只入队，需要单独启动可水平扩展的 Worker：
+
+```powershell
+# 终端一
+insightflow-api
+
+# 终端二；可启动多个实例
+insightflow-worker
+```
+
+Worker 使用 `FOR UPDATE SKIP LOCKED`、有界租约、心跳和 fencing token 防止重复抢占及陈旧写入；进程崩溃后，其他 Worker 会回收过期租约。分析结果按 `source_job_id` 幂等保存，临时数据库查询故障按指数退避自动重试。单进程开发可设置 `INSIGHTFLOW_AGENT_EMBEDDED_WORKER=true`。详细契约见 [生产级异步分析](docs/asynchronous-analysis-jobs.md)。
 
 默认使用规则引擎。启用 OpenAI 意图 Provider：
 
@@ -209,4 +221,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [分析工作台](docs/analysis-workbench.md)、[Agent 质量闭环](docs/agent-quality-loop.md)、[异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
+更多信息见 [分析工作台](docs/analysis-workbench.md)、[Agent 质量闭环](docs/agent-quality-loop.md)、[生产级异步 Worker 验收](docs/stage-7-production-analysis-workers-report.md)、[异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。

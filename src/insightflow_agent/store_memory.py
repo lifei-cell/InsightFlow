@@ -29,6 +29,7 @@ class InMemoryAgentRunStore:
         self._session_expiry: dict[UUID, datetime] = {}
         self._feedback: dict[UUID, FeedbackRecord] = {}
         self._feedback_requests: dict[tuple[UUID, UUID, str], tuple[str, UUID]] = {}
+        self._source_jobs: dict[UUID, str] = {}
         self._lock = Lock()
 
     def assert_session_access(
@@ -41,11 +42,16 @@ class InMemoryAgentRunStore:
                 raise SessionAccessDeniedError(str(session_id))
 
     def record(
-        self, response: AgentResponse, principal: AuthPrincipal = INTERNAL_PRINCIPAL
+        self,
+        response: AgentResponse,
+        principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+        source_job_id: UUID | None = None,
     ) -> AnalysisRunRecord:
         with self._lock:
             created_at = datetime.now(UTC)
             self._purge_locked(created_at)
+            if source_job_id is not None and source_job_id in self._source_jobs:
+                return self._runs[self._source_jobs[source_job_id]].model_copy(deep=True)
             owner = self._session_owners.get(response.session_id)
             if owner is not None and owner != principal:
                 raise SessionAccessDeniedError(str(response.session_id))
@@ -71,8 +77,11 @@ class InMemoryAgentRunStore:
                 versions=response.versions,
                 created_at=created_at,
                 expires_at=expires_at,
+                source_job_id=source_job_id,
             )
             self._runs[record.analysis_id] = record
+            if source_job_id is not None:
+                self._source_jobs[source_job_id] = record.analysis_id
             run_ids.append(record.analysis_id)
             return record
 
@@ -212,6 +221,11 @@ class InMemoryAgentRunStore:
         }
         for analysis_id in expired_runs:
             self._runs.pop(analysis_id, None)
+        self._source_jobs = {
+            job_id: analysis_id
+            for job_id, analysis_id in self._source_jobs.items()
+            if analysis_id not in expired_runs
+        }
         for session_id, run_ids in list(self._session_runs.items()):
             remaining = [analysis_id for analysis_id in run_ids if analysis_id not in expired_runs]
             if session_id in expired_sessions:

@@ -41,12 +41,25 @@ class PostgresAgentRunStore:
             raise SessionAccessDeniedError(str(session_id))
 
     def record(
-        self, response: AgentResponse, principal: AuthPrincipal = INTERNAL_PRINCIPAL
+        self,
+        response: AgentResponse,
+        principal: AuthPrincipal = INTERNAL_PRINCIPAL,
+        source_job_id: UUID | None = None,
     ) -> AnalysisRunRecord:
         created_at = datetime.now(UTC)
         expires_at = self.retention.expires_at(created_at)
         sanitized = sanitize_agent_response(response)
-        with psycopg.connect(self.dsn) as connection:
+        with psycopg.connect(self.dsn, row_factory=dict_row) as connection:
+            if source_job_id is not None:
+                existing = connection.execute(
+                    """
+                    SELECT * FROM agent.analysis_runs
+                    WHERE source_job_id = %s AND tenant_id = %s AND user_id = %s
+                    """,
+                    (source_job_id, principal.tenant_id, principal.user_id),
+                ).fetchone()
+                if existing is not None:
+                    return self._to_record(existing)
             connection.execute(
                 """
                 INSERT INTO agent.sessions(session_id, tenant_id, user_id, expires_at)
@@ -62,7 +75,10 @@ class PostgresAgentRunStore:
                 """,
                 (response.session_id,),
             ).fetchone()
-            if owner != (principal.tenant_id, principal.user_id):
+            if owner is None or (owner["tenant_id"], owner["user_id"]) != (
+                principal.tenant_id,
+                principal.user_id,
+            ):
                 raise SessionAccessDeniedError(str(response.session_id))
             connection.execute(
                 """
@@ -79,26 +95,28 @@ class PostgresAgentRunStore:
             )
             row = connection.execute(
                 """
-                SELECT COALESCE(MAX(turn_index), 0) + 1 FROM agent.analysis_runs
+                SELECT COALESCE(MAX(turn_index), 0) + 1 AS next_turn FROM agent.analysis_runs
                 WHERE session_id = %s AND tenant_id = %s AND user_id = %s
                 """,
                 (response.session_id, principal.tenant_id, principal.user_id),
             ).fetchone()
             if row is None:
                 raise RuntimeError("failed to allocate agent session turn index")
-            turn_index = int(row[0])
-            connection.execute(
+            turn_index = int(row["next_turn"])
+            inserted = connection.execute(
                 """
                 INSERT INTO agent.analysis_runs(
                     analysis_id, session_id, tenant_id, user_id, turn_index, question,
                     status, response_json, duration_ms,
                     prompt_id, prompt_version, prompt_hash, model_id, model_version,
                     parser_version, planner_version, answer_version,
-                    catalog_version, catalog_hash, created_at, expires_at
+                    catalog_version, catalog_hash, created_at, expires_at, source_job_id
                 ) VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                 )
+                ON CONFLICT (source_job_id) WHERE source_job_id IS NOT NULL DO NOTHING
+                RETURNING analysis_id
                 """,
                 (
                     UUID(response.analysis_id),
@@ -122,8 +140,17 @@ class PostgresAgentRunStore:
                     response.versions.catalog_hash,
                     created_at,
                     expires_at,
+                    source_job_id,
                 ),
-            )
+            ).fetchone()
+            if inserted is None and source_job_id is not None:
+                existing = connection.execute(
+                    "SELECT * FROM agent.analysis_runs WHERE source_job_id = %s",
+                    (source_job_id,),
+                ).fetchone()
+                if existing is None:
+                    raise RuntimeError("failed to resolve idempotent analysis run")
+                return self._to_record(existing)
         return AnalysisRunRecord(
             analysis_id=response.analysis_id,
             session_id=response.session_id,
@@ -137,6 +164,7 @@ class PostgresAgentRunStore:
             versions=response.versions,
             created_at=created_at,
             expires_at=expires_at,
+            source_job_id=source_job_id,
         )
 
     def latest_completed(
@@ -319,6 +347,7 @@ class PostgresAgentRunStore:
             versions=response.versions,
             created_at=row["created_at"],
             expires_at=row["expires_at"],
+            source_job_id=row.get("source_job_id"),
         )
 
     @staticmethod
