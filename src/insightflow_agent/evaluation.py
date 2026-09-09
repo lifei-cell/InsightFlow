@@ -19,6 +19,7 @@ from insightflow_query.service import SemanticQueryService
 
 from .evaluation_metrics import SuiteScorecard, suite_quality_passes
 from .evaluation_telemetry import LLMEvaluationTelemetry
+from .failure_attribution import failure_categories, failure_summary
 from .intent_resolver import DEFAULT_PROMPT_PATH, HybridIntentResolver, build_intent_resolver
 from .models import AgentRequest, AgentResponse, NumericClaim
 from .planner import ControlledAnalysisPlanner
@@ -126,6 +127,8 @@ def _evaluate_suite(
     telemetry = LLMEvaluationTelemetry()
     llm_selected = 0
     fallback_count = 0
+    failed_case_categories: list[str] = []
+    failed_cases = 0
     results: list[dict[str, Any]] = []
     for case in suite.cases:
         expected_facts = case.get("expected_facts", [])
@@ -166,12 +169,17 @@ def _evaluate_suite(
                     case["expected"]["status"] == "needs_clarification" and not intent_errors
                 ),
             )
+            errors = intent_errors + case_fact_errors
+            categories = failure_categories(errors)
+            failed_case_categories.extend(categories)
+            failed_cases += bool(errors)
             if expose_details:
                 results.append(
                     {
                         "id": case["id"],
-                        "status": "passed" if not intent_errors and not case_fact_errors else "failed",
-                        "errors": intent_errors + case_fact_errors,
+                        "status": "passed" if not errors else "failed",
+                        "errors": errors,
+                        "failure_categories": categories,
                     }
                 )
         except Exception as exc:
@@ -183,8 +191,18 @@ def _evaluate_suite(
                 actual_status=None,
                 clarification_code_correct=False,
             )
+            categories = failure_categories([str(exc)])
+            failed_case_categories.extend(categories)
+            failed_cases += 1
             if expose_details:
-                results.append({"id": case["id"], "status": "failed", "errors": [str(exc)]})
+                results.append(
+                    {
+                        "id": case["id"],
+                        "status": "failed",
+                        "errors": [str(exc)],
+                        "failure_categories": categories,
+                    }
+                )
     quality = scorecard.report()
     summary = {
         "suite_version": suite.version,
@@ -200,6 +218,10 @@ def _evaluate_suite(
         "fallback_count": fallback_count,
         "llm_metrics": telemetry.report(len(suite.cases), pricing),
         "quality": quality,
+        "failure_attribution": failure_summary(
+            failed_case_categories,
+            failed_cases,
+        ),
     }
     if expose_details:
         summary["results"] = results
@@ -316,6 +338,14 @@ def evaluate_agent(
                 "intent_provider_id": resolver.provider.provider_id,
             }
         )
+    if profile is not None:
+        report_versions = report_versions.model_copy(
+            update={
+                "prompt_id": profile.prompt_id,
+                "prompt_version": profile.prompt_version,
+                "prompt_hash": profile.prompt_sha256,
+            }
+        )
     gates = {
         "minimum_suite_size": all(item["minimum_suite_size"] for item in split_gates.values()),
         "intent_accuracy": all(item["intent_accuracy"] for item in split_gates.values()),
@@ -331,7 +361,7 @@ def evaluate_agent(
         "llm_provider_coverage": not llm_required or llm_selected == evaluated_cases,
     }
     return {
-        "evaluation_version": 4,
+        "evaluation_version": 5,
         "versions": report_versions.model_dump(mode="json"),
         "provider": {
             "requested_provider_id": resolver.requested_provider_id,

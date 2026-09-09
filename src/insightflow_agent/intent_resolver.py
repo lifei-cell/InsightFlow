@@ -5,6 +5,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from pydantic import ValidationError
 
@@ -54,6 +55,19 @@ DEFAULT_PROMPT_PATH = ROOT / "prompts" / "intent-provider-v1.md"
 class ResolvedIntent:
     value: AnalysisIntent | Clarification
     resolution: IntentResolution
+
+
+class IntentResolver(Protocol):
+    parser: NaturalLanguageIntentParser
+    requested_provider_id: str
+    provider: StructuredIntentProvider | None
+    unavailable_reason: str | None
+
+    def resolve(
+        self,
+        request: AgentRequest,
+        context: AnalysisIntent | None = None,
+    ) -> ResolvedIntent: ...
 
 
 class IntentCandidateError(ValueError):
@@ -279,6 +293,40 @@ def build_intent_resolver(
         rules,
         provider,
         requested_provider_id=provider.provider_id,
+    )
+
+
+def build_runtime_intent_resolver(
+    catalog: SemanticCatalog,
+    parser: NaturalLanguageIntentParser | None = None,
+) -> IntentResolver:
+    """Build the normal resolver and optionally wrap it in a canary rollout."""
+    primary = build_intent_resolver(catalog, parser)
+    profile_id = os.getenv("INSIGHTFLOW_LLM_CANARY_PROFILE", "").strip()
+    if not profile_id:
+        return primary
+    from .provider_matrix import select_provider_profile
+    from .rollout import CanaryIntentResolver, validate_canary_approval
+
+    profile = select_provider_profile(profile_id)
+    approval_path = os.getenv("INSIGHTFLOW_LLM_CANARY_APPROVAL", "").strip()
+    if not approval_path:
+        raise ValueError("INSIGHTFLOW_LLM_CANARY_APPROVAL is required for canary rollout")
+    validate_canary_approval(Path(approval_path), profile)
+    candidate = build_intent_resolver(
+        catalog,
+        parser or primary.parser,
+        provider_name=profile.provider,
+        model_id=profile.model_id,
+        model_version=profile.model_version,
+        vendor_id=profile.vendor_id,
+        prompt_path=profile.prompt_path,
+    )
+    return CanaryIntentResolver(
+        primary,
+        candidate,
+        int(os.getenv("INSIGHTFLOW_LLM_CANARY_PERCENT", "0")),
+        salt=os.getenv("INSIGHTFLOW_LLM_CANARY_SALT", "insightflow-canary-v1"),
     )
 
 

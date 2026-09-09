@@ -129,6 +129,7 @@ class ProviderHealthResponse(BaseModel):
     duration_ms: float | None = None
     reason: str | None = None
     governance: dict[str, Any] | None = None
+    rollout: dict[str, Any] | None = None
 
 
 class HealthResponse(BaseModel):

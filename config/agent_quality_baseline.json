@@ -1,0 +1,69 @@
+{
+  "baseline_version": 1,
+  "accepted_scope": "public deterministic agent suite",
+  "versions": {
+    "prompt_id": "typed-intent-adapter",
+    "prompt_version": "1.0.0",
+    "prompt_hash": "1c22be246b075659b3a4b0914324ab5ffb20f1f9b4ba48ff7fa23a8feb525752",
+    "model_id": "deterministic-rules-engine",
+    "model_version": "1.1.0",
+    "parser_version": "1.4.0",
+    "planner_version": "1.1.0",
+    "answer_version": "1.1.0",
+    "catalog_version": "1",
+    "catalog_hash": "2886d1a9833e0f26760b8ef6a85d3b5d2e706ee59b393529cdbc9417355b1628",
+    "intent_provider_id": "rules"
+  },
+  "metrics": {
+    "intent_accuracy": 1.0,
+    "numeric_fact_consistency": 1.0
+  },
+  "gates": {
+    "minimum_suite_size": true,
+    "intent_accuracy": true,
+    "core_intent_accuracy": true,
+    "adversarial_core_intent_accuracy": true,
+    "multi_turn_core_intent_accuracy": true,
+    "clarification_recall": true,
+    "numeric_fact_consistency": true,
+    "llm_provider_coverage": true
+  },
+  "passed": true,
+  "splits": {
+    "public": {
+      "quality": {
+        "intent_accuracy": {"accuracy": 1.0},
+        "numeric_fact_consistency": {"accuracy": 1.0},
+        "core_intents": {
+          "query": {"accuracy": 1.0},
+          "compare": {"accuracy": 1.0},
+          "root_cause": {"accuracy": 1.0}
+        },
+        "clarification": {
+          "recall": {"accuracy": 1.0},
+          "code_accuracy": {"accuracy": 1.0}
+        },
+        "cohorts": {
+          "adversarial": {
+            "core_intents": {
+              "query": {"accuracy": 1.0},
+              "compare": {"accuracy": 1.0},
+              "root_cause": {"accuracy": 1.0}
+            }
+          },
+          "multi_turn": {
+            "core_intents": {
+              "query": {"accuracy": 1.0},
+              "compare": {"accuracy": 1.0},
+              "root_cause": {"accuracy": 1.0}
+            }
+          }
+        }
+      },
+      "failure_attribution": {
+        "failed_cases": 0,
+        "by_category": {}
+      }
+    }
+  }
+}

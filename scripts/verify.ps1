@@ -31,9 +31,12 @@ Invoke-Python -m pytest --cov --cov-report=term-missing --cov-fail-under=80
 
 if ($Dsn) {
     Invoke-Python -m insightflow_query.evaluation --dsn $Dsn
+    $agentReport = "artifacts/agent-eval-report.json"
+    $regressionReport = "artifacts/agent-regression-conclusion.json"
     if ($PrivateAgentCases) {
-        Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn --private-cases $PrivateAgentCases
+        Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn --private-cases $PrivateAgentCases --output $agentReport
     } else {
-        Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn
+        Invoke-Python -m insightflow_agent.evaluation --dsn $Dsn --output $agentReport
     }
+    Invoke-Python -m insightflow_agent.quality compare --baseline config/agent_quality_baseline.json --candidate $agentReport --output $regressionReport
 }

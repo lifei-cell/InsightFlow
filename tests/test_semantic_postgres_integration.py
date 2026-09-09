@@ -14,6 +14,7 @@ import pytest
 import yaml
 
 from insightflow_agent.evaluation import evaluate_agent
+from insightflow_agent.feedback_promotion import PostgresFeedbackSampleSource, build_feedback_suite
 from insightflow_agent.intent_resolver import build_intent_resolver
 from insightflow_agent.models import AgentRequest, FeedbackRequest
 from insightflow_agent.parser import NaturalLanguageIntentParser
@@ -469,3 +470,45 @@ def test_postgres_agent_store_enforces_ownership_idempotency_masking_and_retenti
     assert purged.runs >= 1
     assert purged.feedback >= 1
     assert store.get_run(response.analysis_id, owner) is None
+
+
+def test_negative_feedback_can_be_promoted_to_tenant_scoped_private_sample(query_service):
+    catalog = SemanticCatalog.load()
+    store = PostgresAgentRunStore(os.environ["INSIGHTFLOW_TEST_DSN"])
+    agent = ControlledAgentService(
+        NaturalLanguageIntentParser(catalog),
+        ControlledAnalysisPlanner(catalog),
+        query_service,
+        store,
+    )
+    owner = AuthPrincipal(
+        tenant_id=UUID("30000000-0000-0000-0000-000000000011"),
+        user_id=UUID("40000000-0000-0000-0000-000000000011"),
+    )
+    response = agent.analyze(AgentRequest(question="查询2026年8月GMV"), owner)
+    store.add_feedback(
+        response.analysis_id,
+        FeedbackRequest(
+            rating=-1,
+            correction={
+                "evaluation_case": {
+                    "expected": {
+                        "status": "completed",
+                        "intent": {"kind": "query", "metric_ids": ["gmv"]},
+                    },
+                    "tags": ["production_failure"],
+                }
+            },
+        ),
+        f"feedback:promotion:{response.analysis_id}",
+        owner,
+    )
+
+    rows = PostgresFeedbackSampleSource(os.environ["INSIGHTFLOW_TEST_DSN"]).candidates(
+        owner.tenant_id, 10
+    )
+    suite = build_feedback_suite(rows)
+
+    assert suite["visibility"] == "private"
+    assert suite["source"]["selected"] >= 1
+    assert suite["cases"][0]["question"] == "查询2026年8月GMV"

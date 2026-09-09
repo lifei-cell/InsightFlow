@@ -43,3 +43,12 @@ jobs:
         env:
           INSIGHTFLOW_TEST_DSN: postgresql://insightflow:insightflow@127.0.0.1:5432/insightflow
         run: ./scripts/verify.ps1 -RequireDatabase
+      - name: Upload agent quality conclusions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-quality-conclusions
+          path: |
+            artifacts/agent-eval-report.json
+            artifacts/agent-regression-conclusion.json
+          if-no-files-found: warn

@@ -8,7 +8,7 @@ from uuid import UUID
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
 
-from insightflow_agent.intent_resolver import HybridIntentResolver, build_intent_resolver
+from insightflow_agent.intent_resolver import IntentResolver, build_runtime_intent_resolver
 from insightflow_agent.job_service import AnalysisJobManager
 from insightflow_agent.job_store import AnalysisJobStore
 from insightflow_agent.job_store_memory import InMemoryAnalysisJobStore
@@ -66,12 +66,12 @@ def create_app(
     agent_store: AgentRunStore | None = None,
     job_store: AnalysisJobStore | None = None,
     job_manager: AnalysisJobManager | None = None,
-    intent_resolver: HybridIntentResolver | None = None,
+    intent_resolver: IntentResolver | None = None,
     authenticator: BearerAuthenticator | None = None,
     cursor_codec: CursorCodec | None = None,
 ) -> FastAPI:
     catalog = SemanticCatalog.load()
-    configured_resolver = intent_resolver or build_intent_resolver(catalog)
+    configured_resolver = intent_resolver or build_runtime_intent_resolver(catalog)
     configured_executor = executor
     if configured_executor is None:
         dsn = os.getenv("INSIGHTFLOW_DATABASE_DSN")
@@ -280,8 +280,10 @@ def create_app(
     return app
 
 
-def _provider_health(resolver: HybridIntentResolver) -> ProviderHealthResponse:
+def _provider_health(resolver: IntentResolver) -> ProviderHealthResponse:
     provider = resolver.provider
+    rollout_method = getattr(resolver, "rollout_snapshot", None)
+    rollout = rollout_method() if callable(rollout_method) else None
     if provider is None:
         reason = resolver.unavailable_reason
         status: Literal["unconfigured", "disabled", "unavailable"] = (
@@ -296,6 +298,7 @@ def _provider_health(resolver: HybridIntentResolver) -> ProviderHealthResponse:
             status=status,
             provider_id=resolver.requested_provider_id,
             reason=reason,
+            rollout=rollout,
         )
     health_method = getattr(provider, "health", None)
     governance_method = getattr(provider, "governance_snapshot", None)
@@ -308,6 +311,7 @@ def _provider_health(resolver: HybridIntentResolver) -> ProviderHealthResponse:
             model_id=provider.model_id,
             model_version=provider.model_version,
             governance=governance,
+            rollout=rollout,
         )
     health = health_method()
     return ProviderHealthResponse(
@@ -321,6 +325,7 @@ def _provider_health(resolver: HybridIntentResolver) -> ProviderHealthResponse:
         duration_ms=health.duration_ms,
         reason=health.reason,
         governance=governance,
+        rollout=rollout,
     )
 
 

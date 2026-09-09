@@ -14,7 +14,7 @@ from insightflow_query.models import (
 
 from .answer import GroundedAnswerBuilder
 from .execution import AnalysisExecutionControl
-from .intent_resolver import HybridIntentResolver
+from .intent_resolver import HybridIntentResolver, IntentResolver
 from .models import (
     AgentRequest,
     AgentResponse,
@@ -49,7 +49,7 @@ class ControlledAgentService:
         planner: ControlledAnalysisPlanner,
         query: SemanticQueryPort,
         store: AgentRunStore | None = None,
-        intent_resolver: HybridIntentResolver | None = None,
+        intent_resolver: IntentResolver | None = None,
     ):
         self.parser = parser
         self.planner = planner
@@ -68,7 +68,9 @@ class ControlledAgentService:
         started = time.perf_counter()
         analysis_id = str(uuid.uuid4())
         session_id = request.session_id or uuid.uuid4()
-        safe_request = request.model_copy(update={"question": mask_text(request.question)})
+        safe_request = request.model_copy(
+            update={"question": mask_text(request.question), "session_id": session_id}
+        )
         if request.session_id is not None:
             self.store.assert_session_access(session_id, principal)
         previous = self.store.latest_completed(session_id, principal)

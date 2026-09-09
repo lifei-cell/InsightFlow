@@ -156,6 +156,16 @@ insightflow-agent-eval `
 
 指定 `--provider openai` 或 `--matrix-profile` 时会自动要求全部案例由 LLM 命中；使用环境变量选择 Provider 时也可显式增加 `--require-llm`，禁止规则降级掩盖模型质量。评测报告的 `llm_metrics` 同时记录公开/私有集合及总体的降级率、平均/P95/最大调用时延、Token 用量和估算成本。成本使用 [config/llm_pricing.yaml](config/llm_pricing.yaml) 中带日期及来源的价格快照，矩阵位于 [config/provider_regression_matrix.yaml](config/provider_regression_matrix.yaml)；Prompt 或价格快照变化但未升级矩阵时，校验会失败。
 
+Agent 质量闭环支持反馈样本化、双版本影子评测、回归结论与稳定灰度：
+
+```powershell
+insightflow-agent-quality promote-feedback --dsn $env:INSIGHTFLOW_DATABASE_DSN --tenant-id $tenantId --output evals/private/feedback.yaml
+insightflow-agent-quality shadow --dsn $env:INSIGHTFLOW_DATABASE_DSN --baseline-profile rules --candidate-profile deepseek-v4-flash-0731 --private-cases evals/private/feedback.yaml --output artifacts/shadow.json
+insightflow-agent-quality compare --baseline config/agent_quality_baseline.json --candidate artifacts/agent-eval-report.json --output artifacts/agent-regression-conclusion.json
+```
+
+运行时设置 `INSIGHTFLOW_LLM_CANARY_PROFILE`、`INSIGHTFLOW_LLM_CANARY_PERCENT`、固定的 `INSIGHTFLOW_LLM_CANARY_SALT` 和已通过的 `INSIGHTFLOW_LLM_CANARY_APPROVAL` 影子报告，可启用按会话稳定哈希的灰度路由；`GET /health` 会返回当前灰度策略。完整契约见 [Agent 质量闭环](docs/agent-quality-loop.md)。
+
 百万级数据生成到 Git 忽略目录：
 
 ```powershell
@@ -190,4 +200,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
+更多信息见 [Agent 质量闭环](docs/agent-quality-loop.md)、[异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
