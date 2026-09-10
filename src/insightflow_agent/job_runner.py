@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from threading import Event, Thread
@@ -25,6 +26,7 @@ from .job_store import (
 from .models import AgentRequest, AgentResponse, AnalysisStep
 from .security import AuthPrincipal
 from .store import SessionAccessDeniedError
+from .worker_metrics import WorkerMetrics
 
 LOGGER = logging.getLogger("insightflow.analysis_jobs")
 
@@ -97,6 +99,7 @@ class AnalysisJobRunner:
         heartbeat_seconds: float = 10,
         max_attempts: int = 3,
         retry_base_seconds: float = 1,
+        metrics: WorkerMetrics | None = None,
     ):
         if heartbeat_seconds <= 0 or heartbeat_seconds >= lease_seconds:
             raise ValueError("heartbeat seconds must be positive and shorter than the lease")
@@ -110,8 +113,10 @@ class AnalysisJobRunner:
         self.heartbeat_seconds = heartbeat_seconds
         self.max_attempts = max_attempts
         self.retry_base_seconds = retry_base_seconds
+        self.metrics = metrics or WorkerMetrics()
 
     def run(self, claim: ClaimedAnalysisJob) -> None:
+        started = time.perf_counter()
         job = claim.job
         principal = AuthPrincipal(tenant_id=job.tenant_id, user_id=job.user_id)
         LOGGER.info(
@@ -138,6 +143,7 @@ class AnalysisJobRunner:
                     "cancelled",
                     "analysis_cancelled",
                     "analysis job was cancelled",
+                    started,
                 )
                 return
             observer = _JobObserver(self.store, job.job_id, principal, claim.lease_token)
@@ -158,9 +164,10 @@ class AnalysisJobRunner:
                 control,
                 source_job_id=job.job_id,
             )
-            if lease_lost.is_set() or not self.store.renew_lease(
-                job.job_id, claim.lease_token, self.lease_seconds
-            ):
+            if lease_lost.is_set():
+                raise AnalysisJobLeaseLostError(str(job.job_id))
+            if not self.store.renew_lease(job.job_id, claim.lease_token, self.lease_seconds):
+                self.metrics.lease_renewal_failed("completion")
                 raise AnalysisJobLeaseLostError(str(job.job_id))
             self.store.finish_job(
                 job.job_id,
@@ -175,6 +182,7 @@ class AnalysisJobRunner:
                 claim.lease_owner,
                 response.analysis_id,
             )
+            self.metrics.job_finished("completed", time.perf_counter() - started)
         except AnalysisCancelledError:
             if not lease_lost.is_set():
                 self._finish(
@@ -183,6 +191,7 @@ class AnalysisJobRunner:
                     "cancelled",
                     "analysis_cancelled",
                     "analysis job was cancelled",
+                    started,
                 )
         except AnalysisBudgetExceededError as exc:
             status: AnalysisJobStatus = (
@@ -193,7 +202,7 @@ class AnalysisJobRunner:
                 if status == "timed_out"
                 else "analysis plan exceeded its step budget"
             )
-            self._finish(claim, principal, status, exc.code, message)
+            self._finish(claim, principal, status, exc.code, message, started)
         except SessionAccessDeniedError:
             self._finish(
                 claim,
@@ -201,6 +210,7 @@ class AnalysisJobRunner:
                 "failed",
                 "session_not_found",
                 "agent session was not found",
+                started,
             )
         except SemanticQueryError:
             self._finish(
@@ -209,6 +219,7 @@ class AnalysisJobRunner:
                 "failed",
                 "invalid_analysis_request",
                 "analysis request was rejected by semantic controls",
+                started,
             )
         except QueryExecutionError as exc:
             if job.attempt < self.max_attempts and _is_retryable_query_error(exc):
@@ -221,6 +232,7 @@ class AnalysisJobRunner:
                     error_code="query_execution_retry",
                     error_message="a transient controlled query step failed",
                 )
+                self.metrics.automatic_retry("query_execution_retry")
                 LOGGER.warning(
                     "analysis_job_requeued job_id=%s worker=%s attempt=%s delay_seconds=%s",
                     job.job_id,
@@ -235,6 +247,7 @@ class AnalysisJobRunner:
                     "failed",
                     "query_execution_failed",
                     "a controlled query step failed",
+                    started,
                 )
         except AnalysisJobLeaseLostError:
             LOGGER.warning(
@@ -250,6 +263,7 @@ class AnalysisJobRunner:
                 "failed",
                 "analysis_failed",
                 "analysis job failed",
+                started,
             )
         finally:
             heartbeat_stop.set()
@@ -265,9 +279,11 @@ class AnalysisJobRunner:
         while not stopped.wait(self.heartbeat_seconds):
             try:
                 if not self.store.renew_lease(job_id, lease_token, self.lease_seconds):
+                    self.metrics.lease_renewal_failed("heartbeat")
                     lease_lost.set()
                     return
             except Exception:
+                self.metrics.lease_renewal_failed("heartbeat")
                 LOGGER.exception("analysis_job_heartbeat_failed job_id=%s", job_id)
 
     def _cancelled_or_fenced(
@@ -280,6 +296,7 @@ class AnalysisJobRunner:
         if lease_lost.is_set():
             return True
         if not self.store.renew_lease(job_id, lease_token, self.lease_seconds):
+            self.metrics.lease_renewal_failed("checkpoint")
             lease_lost.set()
             return True
         return self.store.cancellation_requested(job_id, principal)
@@ -291,6 +308,7 @@ class AnalysisJobRunner:
         status: AnalysisJobStatus,
         code: str,
         message: str,
+        started: float,
     ) -> None:
         try:
             self.store.finish_job(
@@ -308,6 +326,7 @@ class AnalysisJobRunner:
                 status,
                 code,
             )
+            self.metrics.job_finished(status, time.perf_counter() - started, code)
         except (AnalysisJobLeaseLostError, AnalysisJobNotFoundError):
             LOGGER.warning("analysis_job_finish_fenced job_id=%s", claim.job.job_id)
 

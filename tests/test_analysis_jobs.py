@@ -19,6 +19,7 @@ from insightflow_agent.security import AuthPrincipal
 from insightflow_agent.service import ControlledAgentService
 from insightflow_agent.store import RetentionPolicy
 from insightflow_agent.store_memory import InMemoryAgentRunStore
+from insightflow_agent.worker_metrics import WorkerMetrics
 from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.errors import QueryExecutionError
 from insightflow_query.executor import ExecutionResult
@@ -79,6 +80,7 @@ def build_manager(
     *,
     start_worker: bool = True,
     retry_base_seconds: float = 0.01,
+    metrics: WorkerMetrics | None = None,
 ):
     catalog = SemanticCatalog.load()
     query_executor = executor or JobExecutor()
@@ -97,6 +99,7 @@ def build_manager(
         max_workers=1,
         start_worker=start_worker,
         retry_base_seconds=retry_base_seconds,
+        metrics=metrics,
     )
     return manager, job_store, run_store, query_executor
 
@@ -273,6 +276,7 @@ def test_expired_lease_is_recovered_and_stale_worker_is_fenced():
         assert second is not None
         assert second.job.job_id == accepted.job_id
         assert second.job.recovery_count == 1
+        assert second.recovered is True
         with pytest.raises(AnalysisJobLeaseLostError):
             store.set_plan(accepted.job_id, PRINCIPAL, first_token, [])
     finally:
@@ -282,7 +286,8 @@ def test_expired_lease_is_recovered_and_stale_worker_is_fenced():
 def test_transient_query_failure_is_retried_with_backoff_and_same_job():
     executor = JobExecutor()
     executor.transient_failures = 1
-    manager, _, _, _ = build_manager(executor, retry_base_seconds=0)
+    metrics = WorkerMetrics()
+    manager, _, _, _ = build_manager(executor, retry_base_seconds=0, metrics=metrics)
     try:
         accepted = manager.submit(
             AgentRequest(question="2026年8月GMV是多少"),
@@ -295,6 +300,10 @@ def test_transient_query_failure_is_retried_with_backoff_and_same_job():
         assert completed.attempt == 2
         assert executor.calls == 2
         assert completed.analysis_id is not None
+        rendered = metrics.render()
+        assert 'insightflow_worker_automatic_retries_total{reason="query_execution_retry"} 1' in rendered
+        assert 'insightflow_worker_jobs_total{outcome="completed"} 1' in rendered
+        assert "insightflow_worker_queue_duration_seconds_count 2" in rendered
     finally:
         manager.shutdown()
 

@@ -6,7 +6,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 
 from insightflow_agent.intent_resolver import IntentResolver, build_runtime_intent_resolver
 from insightflow_agent.job_service import AnalysisJobManager
@@ -45,6 +45,11 @@ from insightflow_agent.store import (
 )
 from insightflow_agent.store_memory import InMemoryAgentRunStore
 from insightflow_agent.store_postgres import PostgresAgentRunStore
+from insightflow_agent.worker_metrics import (
+    ObservedIntentResolver,
+    ObservedQueryExecutor,
+    WorkerMetrics,
+)
 from insightflow_agent.workspace_service import AnalysisWorkspaceService
 from insightflow_agent.workspace_store import WorkspaceStore
 from insightflow_agent.workspace_store_memory import InMemoryWorkspaceStore
@@ -76,6 +81,7 @@ def create_app(
     authenticator: BearerAuthenticator | None = None,
     cursor_codec: CursorCodec | None = None,
     embedded_job_worker: bool | None = None,
+    worker_metrics: WorkerMetrics | None = None,
 ) -> FastAPI:
     catalog = SemanticCatalog.load()
     configured_resolver = intent_resolver or build_runtime_intent_resolver(catalog)
@@ -137,14 +143,31 @@ def create_app(
         except QueryExecutionError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    def agent_service() -> ControlledAgentService:
-        query_service = service()
+    configured_worker_metrics = worker_metrics or (
+        job_manager.metrics if job_manager is not None else WorkerMetrics()
+    )
+    app.state.worker_metrics = configured_worker_metrics
+
+    def agent_service(*, observed: bool = False) -> ControlledAgentService:
+        query_service = (
+            SemanticQueryService(
+                app.state.catalog,
+                ObservedQueryExecutor(app.state.executor, configured_worker_metrics),
+            )
+            if observed and app.state.executor is not None
+            else service()
+        )
+        resolver = (
+            ObservedIntentResolver(app.state.intent_resolver, configured_worker_metrics)
+            if observed
+            else app.state.intent_resolver
+        )
         return ControlledAgentService(
-            app.state.intent_resolver.parser,
+            resolver.parser,
             ControlledAnalysisPlanner(app.state.catalog),
             query_service,
             app.state.agent_store,
-            app.state.intent_resolver,
+            resolver,
         )
 
     app.state.job_store = job_store or (
@@ -156,7 +179,7 @@ def create_app(
     if embedded_job_worker is None:
         embedded_job_worker = _embedded_worker_enabled(configured_executor)
     app.state.job_manager = job_manager or AnalysisJobManager(
-        agent_service,
+        lambda: agent_service(observed=True),
         app.state.job_store,
         retention,
         max_workers=int(os.getenv("INSIGHTFLOW_AGENT_JOB_WORKERS", "2")),
@@ -166,6 +189,7 @@ def create_app(
         heartbeat_seconds=float(os.getenv("INSIGHTFLOW_AGENT_JOB_HEARTBEAT_SECONDS", "10")),
         max_attempts=int(os.getenv("INSIGHTFLOW_AGENT_JOB_MAX_ATTEMPTS", "3")),
         retry_base_seconds=float(os.getenv("INSIGHTFLOW_AGENT_JOB_RETRY_BASE_SECONDS", "1")),
+        metrics=configured_worker_metrics,
     )
     if owns_job_manager:
         app.router.add_event_handler("shutdown", app.state.job_manager.shutdown)
@@ -185,6 +209,13 @@ def create_app(
         )
 
     register_workspace_routes(app, authenticate, analysis_workspace)
+
+    @app.get("/metrics", include_in_schema=False)
+    def worker_prometheus_metrics() -> Response:
+        return Response(
+            content=app.state.worker_metrics.render(),
+            media_type="text/plain; version=0.0.4",
+        )
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:

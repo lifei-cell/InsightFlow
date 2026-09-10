@@ -16,6 +16,7 @@ from .models import AgentRequest
 from .privacy import mask_text
 from .security import AuthPrincipal
 from .store import RetentionPolicy
+from .worker_metrics import WorkerMetrics
 
 
 class AnalysisJobService:
@@ -95,7 +96,9 @@ class AnalysisJobManager:
         heartbeat_seconds: float = 10,
         max_attempts: int = 3,
         retry_base_seconds: float = 1,
+        metrics: WorkerMetrics | None = None,
     ):
+        self.metrics = metrics or WorkerMetrics()
         self.service = AnalysisJobService(store, retention)
         self.runner = AnalysisJobRunner(
             analyzer_factory,
@@ -104,12 +107,14 @@ class AnalysisJobManager:
             heartbeat_seconds=heartbeat_seconds,
             max_attempts=max_attempts,
             retry_base_seconds=retry_base_seconds,
+            metrics=self.metrics,
         )
         self.worker = AnalysisJobWorker(
             self.runner,
             store,
             max_workers=max_workers,
             poll_seconds=poll_seconds,
+            metrics=self.metrics,
         )
         if start_worker:
             self.worker.start()

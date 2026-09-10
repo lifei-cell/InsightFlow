@@ -37,6 +37,13 @@ class ClaimedAnalysisJob:
     lease_owner: str
     lease_token: UUID
     lease_expires_at: datetime
+    recovered: bool = False
+
+
+@dataclass(frozen=True)
+class QueueSnapshot:
+    queued_jobs: int
+    oldest_wait_seconds: float
 
 
 class AnalysisJobStore(Protocol):
@@ -59,6 +66,8 @@ class AnalysisJobStore(Protocol):
         lease_seconds: float,
         now: datetime | None = None,
     ) -> bool: ...
+
+    def queue_snapshot(self, now: datetime | None = None) -> QueueSnapshot: ...
 
     def request_cancel(self, job_id: UUID, principal: AuthPrincipal) -> AnalysisJobRecord: ...
 

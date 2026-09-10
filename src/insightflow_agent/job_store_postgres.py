@@ -20,6 +20,7 @@ from .job_store import (
     AnalysisJobNotFoundError,
     AnalysisJobStateConflictError,
     ClaimedAnalysisJob,
+    QueueSnapshot,
     changed_step,
     planned_steps,
     terminal_steps,
@@ -130,7 +131,7 @@ class PostgresAnalysisJobStore:
                         + CASE WHEN candidate.status IN ('running', 'cancel_requested') THEN 1 ELSE 0 END
                 FROM candidate
                 WHERE job.job_id = candidate.job_id
-                RETURNING job.*
+                RETURNING job.*, candidate.status AS claimed_status
                 """,
                 (
                     claimed_at,
@@ -151,6 +152,27 @@ class PostgresAnalysisJobStore:
             lease_owner=worker_id,
             lease_token=lease_token,
             lease_expires_at=lease_expires_at,
+            recovered=row["claimed_status"] in {"running", "cancel_requested"},
+        )
+
+    def queue_snapshot(self, now: datetime | None = None) -> QueueSnapshot:
+        observed_at = now or datetime.now(UTC)
+        with psycopg.connect(self.dsn) as connection:
+            row = connection.execute(
+                """
+                SELECT COUNT(*), MIN(created_at)
+                FROM agent.analysis_jobs
+                WHERE status = 'queued' AND expires_at > %s
+                """,
+                (observed_at,),
+            ).fetchone()
+        assert row is not None
+        oldest = row[1]
+        return QueueSnapshot(
+            queued_jobs=int(row[0]),
+            oldest_wait_seconds=(
+                max((observed_at - oldest).total_seconds(), 0.0) if oldest is not None else 0.0
+            ),
         )
 
     def renew_lease(

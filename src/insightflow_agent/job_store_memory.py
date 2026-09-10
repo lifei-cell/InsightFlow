@@ -11,6 +11,7 @@ from .job_store import (
     AnalysisJobNotFoundError,
     AnalysisJobStateConflictError,
     ClaimedAnalysisJob,
+    QueueSnapshot,
     changed_step,
     planned_steps,
     terminal_steps,
@@ -93,7 +94,25 @@ class InMemoryAnalysisJobStore:
             lease = _LeaseState(worker_id, lease_token, expires_at, claimed_at)
             self._jobs[job.job_id] = updated
             self._leases[job.job_id] = lease
-            return ClaimedAnalysisJob(updated.model_copy(deep=True), worker_id, lease_token, expires_at)
+            return ClaimedAnalysisJob(
+                updated.model_copy(deep=True), worker_id, lease_token, expires_at, recovering
+            )
+
+    def queue_snapshot(self, now: datetime | None = None) -> QueueSnapshot:
+        observed_at = now or datetime.now(UTC)
+        with self._lock:
+            queued = [
+                job
+                for job in self._jobs.values()
+                if job.status == "queued" and job.expires_at > observed_at
+            ]
+            oldest = min((job.created_at for job in queued), default=None)
+            return QueueSnapshot(
+                queued_jobs=len(queued),
+                oldest_wait_seconds=(
+                    max((observed_at - oldest).total_seconds(), 0.0) if oldest else 0.0
+                ),
+            )
 
     def renew_lease(
         self,

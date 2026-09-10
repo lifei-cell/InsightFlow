@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .job_runner import AnalysisJobRunner
 from .job_store import AnalysisJobStore
+from .worker_metrics import WorkerMetrics
 
 LOGGER = logging.getLogger("insightflow.analysis_jobs")
 
@@ -24,17 +25,23 @@ class AnalysisJobWorker:
         poll_seconds: float = 0.25,
         worker_id: str | None = None,
         cleanup_interval_seconds: float = 300,
+        metrics_refresh_seconds: float = 5,
+        metrics: WorkerMetrics | None = None,
     ):
         if not 1 <= max_workers <= 16:
             raise ValueError("analysis job workers must be between 1 and 16")
         if poll_seconds <= 0:
             raise ValueError("poll seconds must be positive")
+        if metrics_refresh_seconds <= 0:
+            raise ValueError("metrics refresh seconds must be positive")
         self.runner = runner
         self.store = store
         self.max_workers = max_workers
         self.poll_seconds = poll_seconds
         self.worker_id = worker_id or _worker_id()
         self.cleanup_interval_seconds = cleanup_interval_seconds
+        self.metrics_refresh_seconds = metrics_refresh_seconds
+        self.metrics = metrics or runner.metrics
         self._stop = Event()
         self._executor = ThreadPoolExecutor(
             max_workers=max_workers,
@@ -69,7 +76,11 @@ class AnalysisJobWorker:
 
     def _run_loop(self) -> None:
         next_cleanup = time.monotonic() + self.cleanup_interval_seconds
+        next_metrics_refresh = 0.0
         while not self._stop.is_set():
+            if time.monotonic() >= next_metrics_refresh:
+                self._refresh_queue_metrics()
+                next_metrics_refresh = time.monotonic() + self.metrics_refresh_seconds
             with self._lock:
                 completed = {future for future in self._futures if future.done()}
                 self._futures.difference_update(completed)
@@ -94,6 +105,7 @@ class AnalysisJobWorker:
                     self.worker_id,
                     claim.job.recovery_count,
                 )
+                self.metrics.job_claimed(claim)
                 future = self._executor.submit(self.runner.run, claim)
                 with self._lock:
                     self._futures.add(future)
@@ -105,6 +117,12 @@ class AnalysisJobWorker:
                 next_cleanup = time.monotonic() + self.cleanup_interval_seconds
             if not claimed:
                 self._stop.wait(self.poll_seconds)
+
+    def _refresh_queue_metrics(self) -> None:
+        try:
+            self.metrics.update_queue(self.store.queue_snapshot())
+        except Exception:
+            LOGGER.exception("analysis_job_metrics_refresh_failed worker=%s", self.worker_id)
 
 
 def _worker_id() -> str:

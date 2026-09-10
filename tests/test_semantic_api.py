@@ -72,6 +72,10 @@ def test_metrics_and_health_endpoints():
     metrics = request(app, "GET", "/api/v1/semantic/metrics")
     assert metrics.status_code == 200
     assert len(metrics.json()["metrics"]) == 13
+    worker_metrics = request(app, "GET", "/metrics", authenticated=False)
+    assert worker_metrics.status_code == 200
+    assert worker_metrics.headers["content-type"].startswith("text/plain")
+    assert "insightflow_worker_queue_jobs 0" in worker_metrics.text
 
 
 def test_query_returns_data_context_and_evidence():
@@ -223,6 +227,12 @@ def test_async_agent_job_api_submits_tracks_and_protects_retry_state():
             "percent": 100.0,
         }
         assert body["analysis_id"]
+        worker_metrics = request(app, "GET", "/metrics", authenticated=False).text
+        assert 'insightflow_worker_jobs_total{outcome="completed"} 1' in worker_metrics
+        assert (
+            'insightflow_worker_database_query_duration_seconds_count{outcome="success"} 3'
+            in worker_metrics
+        )
         retry = request(app, "POST", f"/api/v1/agent/jobs/{job_id}/retry")
         assert retry.status_code == 409
     finally:
