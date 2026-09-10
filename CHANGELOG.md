@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-09-10
+
 ### Added
 
 - OpenAI-Compatible Provider Adapter，统一 Responses 调用、追踪 ID、限流响应头和供应商健康检查。
@@ -45,4 +47,5 @@
 - 规则引擎公开/私有评测：意图 220/220、关键数值事实 38/38。
 - DeepSeek 真实 Provider 单请求冒烟通过；220 条完整真实评测由发布负责人中止并豁免，不记为通过。
 
+[0.6.0]: https://github.com/lifei-cell/InsightFlow/releases/tag/v0.6.0
 [0.5.0]: https://github.com/lifei-cell/InsightFlow/releases/tag/v0.5.0

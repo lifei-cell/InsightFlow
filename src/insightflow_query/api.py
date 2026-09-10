@@ -93,7 +93,7 @@ def create_app(
 
     app = FastAPI(
         title="InsightFlow Semantic Query Engine",
-        version="0.5.0",
+        version="0.6.0",
         description="Controlled natural-language agent and allowlisted semantic analytics API.",
     )
     app.state.catalog = catalog

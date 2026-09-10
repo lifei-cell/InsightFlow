@@ -1,6 +1,6 @@
 # InsightFlow
 
-InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前版本完成安全会话治理：业务 API 强制鉴权，会话与运行绑定租户及用户，支持签名游标、脱敏、限期保留和幂等反馈，同时保持全部查询由语义编译器执行。
+InsightFlow 是面向电商经营分析场景的 Business Analytics Agent 项目。当前发布版本为 v0.6.0，覆盖 Provider 治理、异步分析任务与 Worker 可观测性，并保持全部查询由语义编译器执行。
 
 ## 已交付
 
