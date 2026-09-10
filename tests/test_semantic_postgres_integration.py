@@ -36,6 +36,7 @@ from insightflow_agent.store_postgres import PostgresAgentRunStore
 from insightflow_agent.workspace_models import AnomalySubscriptionRequest, FavoriteRequest
 from insightflow_agent.workspace_service import AnalysisWorkspaceService
 from insightflow_agent.workspace_store_postgres import PostgresWorkspaceStore
+from insightflow_data.schema_drift import inspect_schema_drift
 from insightflow_query.api import create_app
 from insightflow_query.catalog import SemanticCatalog
 from insightflow_query.evaluation import evaluate
@@ -51,6 +52,23 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(scope="module")
 def query_service():
     return SemanticQueryService(SemanticCatalog.load(), PostgresExecutor(os.environ["INSIGHTFLOW_TEST_DSN"]))
+
+
+def test_semantic_dataset_schema_matches_database_contract():
+    raw = yaml.safe_load(Path("semantic/metrics.yaml").read_text(encoding="utf-8"))
+
+    report = inspect_schema_drift(os.environ["INSIGHTFLOW_TEST_DSN"], raw["datasets"])
+
+    assert report["status"] == "passed"
+    assert {item["dataset"] for item in report["datasets"]} == {"sales", "marketing", "traffic"}
+
+    raw["datasets"]["sales"]["schema"]["gmv"] = "text"
+    drift = inspect_schema_drift(os.environ["INSIGHTFLOW_TEST_DSN"], raw["datasets"])
+    sales = next(item for item in drift["datasets"] if item["dataset"] == "sales")
+    assert drift["status"] == "drift"
+    assert sales["type_mismatches"] == [
+        {"column": "gmv", "expected": "text", "actual": "numeric"}
+    ]
 
 
 def test_query_matches_ci_ground_truth(query_service):
@@ -349,7 +367,7 @@ def test_readonly_role_is_provisioned():
 
 def test_golden_evaluation_runner_passes():
     report = evaluate(os.environ["INSIGHTFLOW_TEST_DSN"])
-    assert report["cases"] == report["passed"] == 30
+    assert report["cases"] == report["passed"] == 31
     assert report["failed"] == 0
 
 

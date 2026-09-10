@@ -86,6 +86,8 @@ Invoke-RestMethod `
 
 回答包含类型化 `intent`、完整 `plan`、实际执行 `traces`、查询 `evidence` 和逐项 `claims`。若指标或时间不明确，接口返回 `needs_clarification`，且不会执行查询。
 
+语义目录为每个指标声明负责人、语义版本和 active/deprecated 状态，并为每个执行数据集维护 Schema 契约。完整门禁会检查发布基线兼容性、PostgreSQL Schema Drift、active 指标 Golden Case 覆盖，以及生成指标血缘和影响范围报告，详见 [语义目录变更治理](docs/semantic-catalog-governance.md)。
+
 根因分析等长任务使用异步接口，提交后立即返回 `202 Accepted`：
 
 ```powershell
@@ -223,4 +225,4 @@ python scripts/generate_demo_data.py --profile ci --format csv,parquet
 - `data/generated/` 可随时重建且不进入 Git；`data/fixtures/ci/` 保存已验收的小型制品。
 - Ground Truth 位于制品的 `ground_truth/`，仅供测试和评测，不加载到业务数据库。
 
-更多信息见 [分析工作台](docs/analysis-workbench.md)、[Worker 可观测性](docs/worker-observability.md)、[Worker 可观测性验收](docs/stage-8-worker-observability-report.md)、[Agent 质量闭环](docs/agent-quality-loop.md)、[生产级异步 Worker 验收](docs/stage-7-production-analysis-workers-report.md)、[异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。
+更多信息见 [分析工作台](docs/analysis-workbench.md)、[语义目录变更治理](docs/semantic-catalog-governance.md)、[语义目录治理验收](docs/stage-9-semantic-catalog-governance-report.md)、[指标血缘与影响范围](docs/semantic-catalog-lineage.md)、[Worker 可观测性](docs/worker-observability.md)、[Worker 可观测性验收](docs/stage-8-worker-observability-report.md)、[Agent 质量闭环](docs/agent-quality-loop.md)、[生产级异步 Worker 验收](docs/stage-7-production-analysis-workers-report.md)、[异步任务验收](docs/stage-6-asynchronous-jobs-report.md)、[v0.5.0 安全会话验收](docs/stage-5-security-and-session-report.md)、[v0.4.1 评测扩充验收](docs/stage-4-evaluation-expansion-report.md)、[v0.4.0 验收](docs/stage-4-acceptance-report.md)、[LLM 意图适配](docs/llm-intent-provider.md)、[可控 Agent 核心](docs/controlled-agent.md)、[Agent 评测与会话治理](docs/agent-evaluation-and-sessions.md)、[工程基线](docs/engineering-baseline.md)、[Semantic Query Engine](docs/semantic-query-engine.md)、[数据模型](docs/data-model.md)、[指标口径](docs/metrics.md) 和 [Ground Truth](docs/ground-truth.md)。

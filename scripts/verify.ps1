@@ -27,6 +27,19 @@ if ($Dsn) {
     throw "Database verification is required, but INSIGHTFLOW_TEST_DSN/-Dsn is not configured."
 }
 
+$catalogGovernanceArgs = @(
+    "-m", "insightflow_data.catalog_governance",
+    "--report-output", "artifacts/catalog-governance-report.json",
+    "--lineage-output", "artifacts/semantic-catalog-lineage.md",
+    "--golden-template-output", "artifacts/semantic-golden-templates.yaml",
+    "--release-contract-output", "artifacts/catalog-baseline-candidate.yaml",
+    "--check-lineage", "docs/semantic-catalog-lineage.md"
+)
+if ($Dsn) {
+    $catalogGovernanceArgs += @("--dsn", $Dsn, "--require-schema")
+}
+Invoke-Python @catalogGovernanceArgs
+
 Invoke-Python -m pytest --cov --cov-report=term-missing --cov-fail-under=80
 
 if ($Dsn) {

@@ -36,6 +36,7 @@ insightflow-agent-eval = "insightflow_agent.evaluation:main"
 insightflow-provider-matrix = "insightflow_agent.provider_matrix:main"
 insightflow-agent-quality = "insightflow_agent.quality:main"
 insightflow-worker = "insightflow_agent.worker:run"
+insightflow-catalog-governance = "insightflow_data.catalog_governance:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

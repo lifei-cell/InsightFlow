@@ -1,4 +1,4 @@
-version: 1
+version: 2
 cases:
   - {id: Q01, kind: query, request: {metrics: [gmv], dimensions: [month], time_range: {start: 2025-09-01, end: 2026-08-31}, limit: 20}}
   - {id: Q02, kind: query, request: {metrics: [revenue], dimensions: [region], time_range: {start: 2026-08-01, end: 2026-08-31}, limit: 20}}
@@ -30,3 +30,4 @@ cases:
   - {id: Q28, kind: drill_down, request: {metric: gross_profit, dimension: region, current: {start: 2026-08-01, end: 2026-08-31}, baseline: {start: 2026-07-01, end: 2026-07-31}, limit: 20}, expected_first: {region: 华东}}
   - {id: Q29, kind: drill_down, request: {metric: gross_profit, dimension: category, current: {start: 2026-08-01, end: 2026-08-31}, baseline: {start: 2026-07-01, end: 2026-07-31}, filters: [{dimension: region, operator: eq, value: 华东}], limit: 20}, expected_first: {category: 美妆}}
   - {id: Q30, kind: drill_down, request: {metric: gross_profit, dimension: channel, current: {start: 2026-08-01, end: 2026-08-31}, baseline: {start: 2026-07-01, end: 2026-07-31}, filters: [{dimension: region, operator: eq, value: 华东}, {dimension: category, operator: eq, value: 美妆}], limit: 20}, expected_first: {channel: Douyin}}
+  - {id: Q31, kind: query, request: {metrics: [discount_rate], dimensions: [region], time_range: {start: 2026-08-01, end: 2026-08-31}, limit: 20}}

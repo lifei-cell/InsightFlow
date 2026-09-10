@@ -95,6 +95,12 @@ class MetricContext(BaseModel):
     dataset: str
     time_field: str
     dimensions: list[str]
+    # Defaults keep analysis records written before catalog governance readable.
+    owner: str = "unknown"
+    version: str = "0.0.0"
+    status: Literal["active", "deprecated"] = "active"
+    deprecated_since: int | None = None
+    replacement_metric_id: str | None = None
 
 
 class Evidence(BaseModel):

@@ -109,7 +109,7 @@ def test_executor_rejects_mutating_or_multi_statement_sql():
 
 def test_all_golden_cases_compile(compiler):
     cases = yaml.safe_load(Path("evals/golden_cases.yaml").read_text(encoding="utf-8"))["cases"]
-    assert len(cases) == 30
+    assert len(cases) == 31
     for case in cases:
         if case["kind"] == "query":
             plan = compiler.compile_query(AnalysisRequest.model_validate(case["request"]))

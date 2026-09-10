@@ -1,10 +1,37 @@
-version: 1
+version: 2
 timezone: Asia/Shanghai
 valid_order_statuses: [PAID, SHIPPED, COMPLETED]
+owners:
+  commerce_analytics:
+    name: 商业分析平台组
+    contact: commerce-analytics@insightflow.local
+  growth_analytics:
+    name: 增长分析组
+    contact: growth-analytics@insightflow.local
 datasets:
   sales:
     relation: analytics.order_item_metrics
     time_field: metric_date
+    schema:
+      order_id: character varying
+      order_item_id: character varying
+      user_id: character varying
+      order_time: timestamp with time zone
+      metric_date: date
+      region: character varying
+      channel: character varying
+      campaign_id: character varying
+      product_id: character varying
+      category: character varying
+      subcategory: character varying
+      brand: character varying
+      quantity: integer
+      gmv: numeric
+      discount_amount: numeric
+      revenue: numeric
+      net_cogs: numeric
+      gross_profit: numeric
+      refund_amount: numeric
     dimensions:
       date: metric_date
       month: "date_trunc('month', metric_date)::date"
@@ -19,6 +46,18 @@ datasets:
   marketing:
     relation: marketing_daily
     time_field: metric_date
+    schema:
+      metric_date: date
+      region: character varying
+      channel: character varying
+      campaign_id: character varying
+      impressions: bigint
+      clicks: bigint
+      spend: numeric
+      attributed_orders: bigint
+      attributed_revenue: numeric
+      attributed_gross_profit: numeric
+      new_customers: bigint
     dimensions:
       date: metric_date
       month: "date_trunc('month', metric_date)::date"
@@ -28,6 +67,17 @@ datasets:
   traffic:
     relation: traffic_daily
     time_field: metric_date
+    schema:
+      metric_date: date
+      region: character varying
+      channel: character varying
+      device: character varying
+      unique_visitors: bigint
+      sessions: bigint
+      product_views: bigint
+      add_to_cart_sessions: bigint
+      checkout_sessions: bigint
+      paid_orders: bigint
     dimensions:
       date: metric_date
       month: "date_trunc('month', metric_date)::date"
@@ -48,6 +98,9 @@ dimension_metadata:
   device: {name: 设备, type: string}
 metrics:
   - id: gmv
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: GMV
     definition: 有效订单商品标价乘购买数量的总和，折扣和退款前口径。
     formula: SUM(order_items.line_gmv)
@@ -61,6 +114,9 @@ metrics:
     dataset: sales
     expression: SUM(gmv)
   - id: order_count
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: Order Count
     definition: 有效订单去重数。
     formula: COUNT(DISTINCT orders.order_id)
@@ -74,6 +130,9 @@ metrics:
     dataset: sales
     expression: COUNT(DISTINCT order_id)
   - id: revenue
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: Revenue
     definition: 有效订单 GMV 减去折扣和成功退款金额后的实收收入。
     formula: SUM(line_gmv - discount_amount - successful_refund_amount)
@@ -87,6 +146,9 @@ metrics:
     dataset: sales
     expression: SUM(revenue)
   - id: gross_profit
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: Gross Profit
     definition: Revenue 减去成功退款数量调整后的商品成本，不扣营销费用。
     formula: SUM(revenue - product_cost * (quantity - successful_refund_quantity) / quantity)
@@ -100,6 +162,9 @@ metrics:
     dataset: sales
     expression: SUM(gross_profit)
   - id: gross_margin
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: Gross Margin
     definition: 毛利占 Revenue 的比例。
     formula: Gross Profit / Revenue
@@ -113,6 +178,9 @@ metrics:
     dataset: sales
     expression: SUM(gross_profit) / NULLIF(SUM(revenue), 0)
   - id: discount_rate
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: Discount Rate
     definition: 商品折扣金额占折扣前 GMV 的比例。
     formula: SUM(discount_amount) / SUM(line_gmv)
@@ -126,6 +194,9 @@ metrics:
     dataset: sales
     expression: SUM(discount_amount) / NULLIF(SUM(gmv), 0)
   - id: aov
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: AOV
     definition: 每个有效订单贡献的平均 Revenue。
     formula: Revenue / Order Count
@@ -139,6 +210,9 @@ metrics:
     dataset: sales
     expression: SUM(revenue) / NULLIF(COUNT(DISTINCT order_id), 0)
   - id: refund_rate
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: Refund Rate
     definition: 存在成功退款记录的有效订单占比。
     formula: COUNT(DISTINCT refunded_order_id) / Order Count
@@ -152,6 +226,9 @@ metrics:
     dataset: sales
     expression: COUNT(DISTINCT order_id) FILTER (WHERE refund_amount > 0)::numeric / NULLIF(COUNT(DISTINCT order_id), 0)
   - id: refund_amount_rate
+    owner: commerce_analytics
+    version: 1.0.0
+    status: active
     name: Refund Amount Rate
     definition: 成功退款金额占折扣后、退款前销售收入的比例。
     formula: SUM(successful_refund_amount) / SUM(line_revenue)
@@ -165,6 +242,9 @@ metrics:
     dataset: sales
     expression: SUM(refund_amount) / NULLIF(SUM(revenue + refund_amount), 0)
   - id: cac
+    owner: growth_analytics
+    version: 1.0.0
+    status: active
     name: CAC
     definition: 获得一个归因新增客户的营销成本。
     formula: SUM(spend) / SUM(new_customers)
@@ -178,6 +258,9 @@ metrics:
     dataset: marketing
     expression: SUM(spend) / NULLIF(SUM(new_customers), 0)
   - id: cvr
+    owner: growth_analytics
+    version: 1.0.0
+    status: active
     name: CVR
     definition: 流量会话转化为支付订单的比例。
     formula: SUM(paid_orders) / SUM(sessions)
@@ -191,6 +274,9 @@ metrics:
     dataset: traffic
     expression: SUM(paid_orders)::numeric / NULLIF(SUM(sessions), 0)
   - id: roas
+    owner: growth_analytics
+    version: 1.0.0
+    status: active
     name: ROAS
     definition: 每单位营销花费带来的归因收入。
     formula: SUM(attributed_revenue) / SUM(spend)
@@ -204,6 +290,9 @@ metrics:
     dataset: marketing
     expression: SUM(attributed_revenue) / NULLIF(SUM(spend), 0)
   - id: roi
+    owner: growth_analytics
+    version: 1.0.0
+    status: active
     name: ROI
     definition: 归因毛利扣除营销花费后，相对营销花费的回报率。
     formula: (SUM(attributed_gross_profit) - SUM(spend)) / SUM(spend)

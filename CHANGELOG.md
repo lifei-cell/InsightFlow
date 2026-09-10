@@ -18,6 +18,7 @@
 - 独立分析 Worker、PostgreSQL 租约队列、心跳续租、崩溃恢复与 fencing token 陈旧写保护。
 - `source_job_id` 幂等结果持久化、临时查询故障指数退避，以及不会误取消业务任务的安全停机语义。
 - Worker Prometheus 指标与独立暴露端口，覆盖队列、终态成功/失败、执行 P95、续租失败、崩溃恢复、自动重试/失败原因及 Provider/数据库/排队耗时分解。
+- 语义目录负责人/版本/废弃契约、PostgreSQL Schema Drift、发布基线兼容性门禁、新指标 Golden 模板及指标血缘/影响报告。
 
 ## [0.5.0] - 2026-09-08
 

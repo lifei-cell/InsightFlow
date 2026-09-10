@@ -78,6 +78,7 @@ def test_evaluate_reports_passes_failures_and_latency(monkeypatch, artifact_dir)
     report = evaluation.evaluate("postgresql://test", cases)
 
     assert report["cases"] == 3
+    assert report["suite_version"] == 1
     assert report["passed"] == 2
     assert report["failed"] == 1
     assert report["latency_ms"] == {"mean": 2.5, "max": 2.5}

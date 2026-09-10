@@ -1,0 +1,104 @@
+contract_version: 1
+catalog_version: 2
+datasets:
+  marketing:
+    relation: marketing_daily
+    signature: c7b5378e7d0b0f5ceae713670043fedecd6437953eac60ef71a45898cc4835b5
+  sales:
+    relation: analytics.order_item_metrics
+    signature: a93a986693e97384eb9a2f442484b2046ccde3fad0f40d8bbedb74349bed5f7a
+  traffic:
+    relation: traffic_daily
+    signature: ac7d4d8d538807c6bab5f532eddb6cc47d984c1b418ac7dd888508393a97f0ee
+metrics:
+  gmv:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    semantic_signature: 365e4c6e6b9c5e670aa0e8fda1d34ebf2ea7156c46e4b183763fe6961b83d274
+    metadata_signature: f60c9130e9ba4d57b6a7d6fd8e9e264fa3b6428254036b24798e29156d1fd62c
+  order_count:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, campaign, user]
+    semantic_signature: ad43213322bd132178fd0a9c4c400f590b25ef1e31f2d24577abbeaac16b6824
+    metadata_signature: ae80fc2b635b0b4d33e480123200d6411bd9a1423b291c82ff53597f25d8e58b
+  revenue:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    semantic_signature: 26b528513e08cc04678ea4227977ca416ba81e13749bd882e13fced512e52870
+    metadata_signature: 985e897edc2830686a859447ec365c9d5c134a46314d124acc33632fda8e2b6d
+  gross_profit:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    semantic_signature: a7ee7b28279154bd209c77c4e10644f1d24016bc37b5a9facbf5c032048044c3
+    metadata_signature: af8db57f1000ffe2a65d1920bd0d91f59b8df1b7cddd4e8bc189677f99fa5035
+  gross_margin:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    semantic_signature: dcf2115cfbba194903aa3c23557df68e06c5ef35df0bdd6186d0db07a14f7aef
+    metadata_signature: 5ce131cacf69920ec042f79cbcd44afc99f2f77ee75e17e805e3600066d940b9
+  discount_rate:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, campaign, category, subcategory, brand, product, user]
+    semantic_signature: 07c27cfe457bdf0c62dabb85936c219c9957a52be17bb1d1b5748b2de0c5eea8
+    metadata_signature: 97362ad98c4b839b8fca0929ecb32db912aee5623f0213cff1b21a8421f497b9
+  aov:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, campaign]
+    semantic_signature: 63cdda7f5f27737fb063056ceda74b34fb235eef87a1ce9286858d3c8545219a
+    metadata_signature: 5c9c21cea77e3ee371bedb143db37fb0ad8dcfca77cbb16008b3f5afcaa7bfbc
+  refund_rate:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, category]
+    semantic_signature: 3594a52a2a2750ed1b6c9c571a6c399627a99a9deed1a4ecd7dadc410783ecd3
+    metadata_signature: c221cd0550c212ae861aa01a07437d085569fea955cf2c7ad0904493930f8987
+  refund_amount_rate:
+    version: 1.0.0
+    dataset: sales
+    status: active
+    dimensions: [date, region, channel, category]
+    semantic_signature: 9b3552aea7d6c7c9a49ba1a276e5d6c70d6d00336506cdd1d09fca8df544fdc7
+    metadata_signature: 14b4aa76b246534eadd132ae3c6c0e5dbf6699acfc44a6316f6927e73bafeae3
+  cac:
+    version: 1.0.0
+    dataset: marketing
+    status: active
+    dimensions: [date, region, channel, campaign]
+    semantic_signature: c0299744a903e84fa25ea2bc25797c2b0e93ee30986a337d357b855146e35f22
+    metadata_signature: 92c1d8bc06e7e942eff2ff6bc2a5d7e2afbccc40f22b8ba8078801551cd4548b
+  cvr:
+    version: 1.0.0
+    dataset: traffic
+    status: active
+    dimensions: [date, region, channel, device]
+    semantic_signature: c53dfec6948d9d3bb72b80ab19ec1804684fd0d2348c873ea8ba7e496e1a4602
+    metadata_signature: 27d470c66cb65fa418a4c92c259e0a478b4374af0f6a7cf951930fa07e729721
+  roas:
+    version: 1.0.0
+    dataset: marketing
+    status: active
+    dimensions: [date, region, channel, campaign]
+    semantic_signature: 32645f76aaa7dcc3161c42d3ebac5b4208c8e91645587f00d30d990b541949b4
+    metadata_signature: 1afd904a445a4ef3e15288a3602762e700913a4b24a3a057c8a77ceaddd45cf8
+  roi:
+    version: 1.0.0
+    dataset: marketing
+    status: active
+    dimensions: [date, region, channel, campaign]
+    semantic_signature: dbca69fa0b61f6da203bf9acc97c5bb2d9d482edc7e3bee37b6e54cbab8459d4
+    metadata_signature: 232173dcbff2f21e4a15d1615d8fef70a13e5766f9a0a0d42fe4278da23eb92c

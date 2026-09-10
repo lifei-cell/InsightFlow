@@ -19,7 +19,8 @@ DEFAULT_CASES = ROOT / "evals" / "golden_cases.yaml"
 
 
 def evaluate(dsn: str, cases_path: Path = DEFAULT_CASES, timeout_ms: int = 5000) -> dict:
-    cases = yaml.safe_load(cases_path.read_text(encoding="utf-8"))["cases"]
+    suite = yaml.safe_load(cases_path.read_text(encoding="utf-8"))
+    cases = suite["cases"]
     service = SemanticQueryService(SemanticCatalog.load(), PostgresExecutor(dsn, timeout_ms))
     results: list[dict] = []
     for case in cases:
@@ -52,7 +53,8 @@ def evaluate(dsn: str, cases_path: Path = DEFAULT_CASES, timeout_ms: int = 5000)
     timings = [result["elapsed_ms"] for result in results if "elapsed_ms" in result]
     passed = sum(result["status"] == "passed" for result in results)
     return {
-        "suite_version": 1,
+        # Version 1 predates the explicit suite-version field.
+        "suite_version": suite.get("version", 1),
         "catalog_hash": service.catalog.hash,
         "cases": len(cases),
         "passed": passed,

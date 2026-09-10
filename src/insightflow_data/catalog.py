@@ -21,6 +21,9 @@ def render_metric_document(catalog_path: Path = DEFAULT_CATALOG) -> str:
         "",
     ]
     labels = (
+        ("owner", "负责人"),
+        ("version", "指标版本"),
+        ("status", "状态"),
         ("definition", "定义"),
         ("formula", "公式"),
         ("source", "数据来源"),

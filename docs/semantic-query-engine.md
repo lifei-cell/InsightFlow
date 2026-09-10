@@ -78,4 +78,4 @@ HTTP API
 insightflow-eval --dsn "postgresql://insightflow:insightflow@127.0.0.1:54329/insightflow"
 ```
 
-评测器执行 `evals/golden_cases.yaml` 中的 30 个结构化案例，校验非空结果、行数限制和根因下钻首行，并汇总平均/最大查询延迟及每个案例的证据哈希。使用 `--output artifacts/eval-report.json` 可保存报告。
+评测器执行 `evals/golden_cases.yaml` 中的 31 个结构化案例，校验非空结果、行数限制和根因下钻首行，并汇总平均/最大查询延迟及每个案例的证据哈希。使用 `--output artifacts/eval-report.json` 可保存报告。
