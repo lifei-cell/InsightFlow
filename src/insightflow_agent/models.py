@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from insightflow_query.models import QueryResponse, SemanticFilter, SortSpec, TimeRange
 
@@ -178,6 +178,17 @@ class NumericClaim(StrictModel):
     source_field: str
     selector: dict[str, str | int | float] = Field(default_factory=dict)
     evidence_id: str
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def restore_decimal(cls, value: Any) -> Any:
+        # JSON mode writes Decimal as a string; the union may otherwise parse it as float.
+        if isinstance(value, str):
+            try:
+                return Decimal(value)
+            except InvalidOperation as exc:
+                raise ValueError("numeric claim value must be numeric") from exc
+        return value
 
 
 class GroundedFinding(StrictModel):

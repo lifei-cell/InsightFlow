@@ -177,11 +177,16 @@ def test_async_analysis_job_persists_step_progress_in_postgres(query_service):
                     )
                     assert response.status_code == 200
                     body = response.json()
-                return job_id, body
+                assert body["status"] == "completed"
+                run = await client.get(
+                    f"/api/v1/agent/runs/{body['analysis_id']}", headers=headers
+                )
+                assert run.status_code == 200
+                return job_id, body, run.json()["response"]
         finally:
             app.state.job_manager.shutdown()
 
-    job_id, body = asyncio.run(run_job())
+    job_id, body, result = asyncio.run(run_job())
 
     assert body["status"] == "completed"
     assert body["progress"]["total_steps"] == 6
@@ -203,6 +208,27 @@ def test_async_analysis_job_persists_step_progress_in_postgres(query_service):
             (UUID(body["analysis_id"]),),
         ).fetchone()
     assert result_job == (UUID(job_id),)
+    assert result["status"] == "completed"
+    path = [
+        trace["response"]["data"][0][trace["resolved_request"]["dimension"]]
+        for trace in result["traces"]
+        if trace["operation"] == "drill_down"
+    ]
+    assert path == ["华东", "美妆", "Douyin"]
+    evidence_steps = {e["evidence_id"]: e["step_id"] for e in result["evidence"]}
+    traces = {trace["step_id"]: trace for trace in result["traces"]}
+    rate_claims = [
+        claim for claim in result["answer"]["claims"] if claim["source_field"] == "change_rate"
+    ]
+    assert rate_claims
+    for claim in rate_claims:
+        source_rows = traces[evidence_steps[claim["evidence_id"]]]["response"]["data"]
+        source = next(
+            row for row in source_rows
+            if all(str(row[field]) == str(value) for field, value in claim["selector"].items())
+        )
+        assert Decimal(str(claim["value"])) == Decimal(str(source["change_rate"]))
+
 
 
 def test_postgres_job_claim_is_exclusive_across_workers():
